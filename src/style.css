@@ -1,0 +1,569 @@
+@import "tailwindcss";
+
+/* ---------------------------------------------------------------------------
+   设计 Token
+   原始变量定义在 :root，深色主题在 .dark 中整体覆盖；
+   @theme inline 只是把原始变量映射成 Tailwind 工具类，组件中不硬编码颜色。
+   --------------------------------------------------------------------------- */
+:root {
+  color-scheme: light;
+
+  --bg-primary: #ffffff;
+  --bg-sidebar: #f9f9fa;
+  --bg-secondary: #f1f1f2;
+  --bg-input: #ffffff;
+  --bg-hover: #f1f1f2;
+  --bg-user-bubble: #f4f4f5;
+
+  --text-primary: #202123;
+  --text-secondary: #6b7280;
+
+  --border-color: #e7e7e9;
+  --accent: #10a37f;
+  --accent-contrast: #ffffff;
+
+  --danger: #dc2626;
+  --danger-soft: #fef2f2;
+  --danger-border: #fecaca;
+  --danger-solid: #dc2626;
+
+  --code-bg: #0f0f10;
+  --code-text: #e8e8e8;
+  --code-header-bg: #1a1a1c;
+  --code-muted: #8b949e;
+  --code-comment: #8b949e;
+  --code-keyword: #ff7b72;
+  --code-string: #a5d6ff;
+  --code-number: #79c0ff;
+  --code-title: #d2a8ff;
+  --code-attr: #79c0ff;
+  --code-builtin: #ffa657;
+  --code-name: #7ee787;
+  --code-success: #7ee787;
+  --code-error: #ff7b72;
+
+  --r-md: 0.625rem;
+  --r-lg: 1rem;
+  --r-bubble: 1.25rem;
+}
+
+.dark {
+  color-scheme: dark;
+
+  --bg-primary: #212121;
+  --bg-sidebar: #181818;
+  --bg-secondary: #2f2f2f;
+  --bg-input: #2f2f2f;
+  --bg-hover: #2a2a2a;
+  --bg-user-bubble: #2f2f2f;
+
+  --text-primary: #ececec;
+  --text-secondary: #a1a1aa;
+
+  --border-color: #383838;
+  --accent: #10a37f;
+  --accent-contrast: #ffffff;
+
+  --danger: #f87171;
+  --danger-soft: #3b1d1d;
+  --danger-border: #7f1d1d;
+  --danger-solid: #b91c1c;
+
+  --code-bg: #0d0d0d;
+  --code-text: #e8e8e8;
+  --code-header-bg: #1a1a1c;
+}
+
+@theme {
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", "Noto Sans SC", "PingFang SC", "Microsoft YaHei",
+    Arial, sans-serif;
+}
+
+@theme inline {
+  --color-canvas: var(--bg-primary);
+  --color-sidebar: var(--bg-sidebar);
+  --color-surface: var(--bg-secondary);
+  --color-input: var(--bg-input);
+  --color-hover: var(--bg-hover);
+  --color-user-bubble: var(--bg-user-bubble);
+  --color-ink: var(--text-primary);
+  --color-muted: var(--text-secondary);
+  --color-line: var(--border-color);
+  --color-accent: var(--accent);
+  --color-accent-contrast: var(--accent-contrast);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-border: var(--danger-border);
+  --color-danger-solid: var(--danger-solid);
+
+  --radius-control: var(--r-md);
+  --radius-card: var(--r-lg);
+  --radius-bubble: var(--r-bubble);
+}
+
+@layer base {
+  html,
+  body,
+  #app {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    overflow: hidden;
+    background-color: var(--bg-primary);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  button:focus-visible,
+  a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  textarea:focus-visible {
+    outline: none;
+  }
+
+  ::selection {
+    background-color: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+}
+
+@layer components {
+  .scroll-area {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--text-secondary) 32%, transparent)
+      transparent;
+  }
+
+  .scroll-area::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .scroll-area::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background-color: color-mix(in srgb, var(--text-secondary) 30%, transparent);
+  }
+
+  .scroll-area::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  /* 消息滚动区可通过 Tab 聚焦，键盘用户也能滚动聊天记录。 */
+  .scroll-area:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  /* -------------------------------------------------------------------------
+     Markdown 排版基础
+     阶段二消息按纯文本展示；阶段三接入 markdown-it 后启用这些样式。
+     ------------------------------------------------------------------------- */
+  .markdown-body {
+    min-width: 0;
+    max-width: 100%;
+    color: var(--text-primary);
+    font-size: 15px;
+    line-height: 1.75;
+    overflow-wrap: break-word;
+  }
+
+  .markdown-body > :first-child {
+    margin-top: 0;
+  }
+
+  .markdown-body > :last-child {
+    margin-bottom: 0;
+  }
+
+  .markdown-body p {
+    margin: 0.75em 0;
+  }
+
+  .markdown-body h1,
+  .markdown-body h2,
+  .markdown-body h3,
+  .markdown-body h4,
+  .markdown-body h5,
+  .markdown-body h6 {
+    margin: 1.2em 0 0.5em;
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+  }
+
+  .markdown-body h1 {
+    font-size: 1.5em;
+  }
+
+  .markdown-body h2 {
+    font-size: 1.3em;
+  }
+
+  .markdown-body h3 {
+    font-size: 1.15em;
+  }
+
+  .markdown-body h4 {
+    font-size: 1em;
+  }
+
+  .markdown-body h5,
+  .markdown-body h6 {
+    font-size: 0.9em;
+    color: var(--text-secondary);
+  }
+
+  .markdown-body strong {
+    font-weight: 600;
+  }
+
+  .markdown-body em {
+    font-style: italic;
+  }
+
+  .markdown-body del {
+    color: var(--text-secondary);
+    text-decoration: line-through;
+  }
+
+  .markdown-body ul,
+  .markdown-body ol {
+    margin: 0.75em 0;
+    padding-left: 1.5em;
+  }
+
+  .markdown-body ul {
+    list-style: disc;
+  }
+
+  .markdown-body ol {
+    list-style: decimal;
+  }
+
+  .markdown-body li {
+    margin: 0.25em 0;
+  }
+
+  .markdown-body a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    overflow-wrap: anywhere;
+  }
+
+  .markdown-body a:hover {
+    text-decoration-thickness: 2px;
+  }
+
+  .markdown-body blockquote {
+    margin: 1em 0;
+    border-left: 3px solid var(--border-color);
+    padding-left: 1em;
+    color: var(--text-secondary);
+  }
+
+  .markdown-body code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono",
+      monospace;
+  }
+
+  .markdown-body :not(pre) > code {
+    border: 1px solid var(--border-color);
+    border-radius: 0.35em;
+    background-color: var(--bg-secondary);
+    padding: 0.15em 0.4em;
+    font-size: 0.875em;
+    overflow-wrap: anywhere;
+  }
+
+  .markdown-body pre {
+    margin: 1em 0;
+    overflow-x: auto;
+    border-radius: var(--r-md);
+    background-color: var(--code-bg);
+    padding: 1rem;
+    color: var(--code-text);
+  }
+
+  .markdown-body pre code {
+    display: block;
+    background: transparent;
+    padding: 0;
+    color: inherit;
+    font-size: 13px;
+    line-height: 1.7;
+  }
+
+  .markdown-body .code-block {
+    margin: 1em 0;
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--border-color);
+    border-radius: var(--r-md);
+    background-color: var(--code-bg);
+  }
+
+  .markdown-body .code-block pre {
+    margin: 0;
+    max-width: 100%;
+    border-radius: 0;
+    padding: 0.875rem 1rem;
+  }
+
+  .markdown-body .code-block-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    border-bottom: 1px solid rgb(255 255 255 / 0.08);
+    background-color: var(--code-header-bg);
+    padding: 0.5rem 0.875rem;
+    color: var(--code-muted);
+    font-size: 12px;
+    line-height: 1;
+  }
+
+  .markdown-body .code-block-lang {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--code-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .markdown-body .code-copy-btn {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgb(255 255 255 / 0.14);
+    border-radius: 0.375rem;
+    background-color: rgb(255 255 255 / 0.04);
+    padding: 0.3rem 0.5rem;
+    color: #c9d1d9;
+    font-size: 11px;
+    line-height: 1;
+    transition:
+      color 150ms ease,
+      background-color 150ms ease,
+      border-color 150ms ease;
+  }
+
+  .markdown-body .code-copy-btn:hover {
+    background-color: rgb(255 255 255 / 0.1);
+    color: #ffffff;
+  }
+
+  .markdown-body .code-copy-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .markdown-body .code-copy-btn[data-copy-state='success'] {
+    border-color: rgb(126 231 135 / 0.45);
+    color: var(--code-success);
+  }
+
+  .markdown-body .code-copy-btn[data-copy-state='error'] {
+    border-color: rgb(255 123 114 / 0.45);
+    color: var(--code-error);
+  }
+
+  .markdown-body .code-copy-label {
+    white-space: nowrap;
+  }
+
+  .markdown-body .hljs {
+    background: transparent;
+    padding: 0;
+    color: var(--code-text);
+  }
+
+  .markdown-body .hljs-comment,
+  .markdown-body .hljs-quote {
+    color: var(--code-comment);
+    font-style: italic;
+  }
+
+  .markdown-body .hljs-keyword,
+  .markdown-body .hljs-selector-tag,
+  .markdown-body .hljs-literal,
+  .markdown-body .hljs-type {
+    color: var(--code-keyword);
+  }
+
+  .markdown-body .hljs-string,
+  .markdown-body .hljs-regexp,
+  .markdown-body .hljs-attribute {
+    color: var(--code-string);
+  }
+
+  .markdown-body .hljs-number,
+  .markdown-body .hljs-symbol,
+  .markdown-body .hljs-bullet {
+    color: var(--code-number);
+  }
+
+  .markdown-body .hljs-title,
+  .markdown-body .hljs-section,
+  .markdown-body .hljs-selector-id,
+  .markdown-body .hljs-selector-class {
+    color: var(--code-title);
+  }
+
+  .markdown-body .hljs-name,
+  .markdown-body .hljs-tag {
+    color: var(--code-name);
+  }
+
+  .markdown-body .hljs-attr,
+  .markdown-body .hljs-variable,
+  .markdown-body .hljs-template-variable {
+    color: var(--code-attr);
+  }
+
+  .markdown-body .hljs-built_in,
+  .markdown-body .hljs-class .hljs-title {
+    color: var(--code-builtin);
+  }
+
+  .markdown-body .hljs-meta,
+  .markdown-body .hljs-meta .hljs-keyword {
+    color: var(--code-muted);
+  }
+
+  .markdown-body .hljs-addition {
+    color: #aff5b4;
+    background-color: rgb(3 58 22 / 0.55);
+  }
+
+  .markdown-body .hljs-deletion {
+    color: #ffdcd7;
+    background-color: rgb(103 6 12 / 0.55);
+  }
+
+  .markdown-body .hljs-emphasis {
+    font-style: italic;
+  }
+
+  .markdown-body .hljs-strong {
+    font-weight: 700;
+  }
+
+  .markdown-body.is-streaming > p:last-child::after,
+  .markdown-body.is-streaming > h1:last-child::after,
+  .markdown-body.is-streaming > h2:last-child::after,
+  .markdown-body.is-streaming > h3:last-child::after,
+  .markdown-body.is-streaming > h4:last-child::after,
+  .markdown-body.is-streaming > h5:last-child::after,
+  .markdown-body.is-streaming > h6:last-child::after,
+  .markdown-body.is-streaming > blockquote:last-child > p:last-child::after,
+  .markdown-body.is-streaming > ul:last-child > li:last-child::after,
+  .markdown-body.is-streaming > ol:last-child > li:last-child::after {
+    display: inline-block;
+    width: 0.45em;
+    height: 1em;
+    margin-left: 0.15em;
+    border-radius: 0.15em;
+    background-color: var(--accent);
+    vertical-align: -0.15em;
+    animation: markdown-cursor 1s steps(2, start) infinite;
+    content: '';
+  }
+
+  .markdown-body .table-wrap {
+    margin: 1em 0;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .markdown-body table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+
+  .markdown-body th,
+  .markdown-body td {
+    border: 1px solid var(--border-color);
+    padding: 0.5rem 0.75rem;
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .markdown-body th {
+    background-color: var(--bg-secondary);
+    font-weight: 600;
+  }
+
+  .markdown-body img,
+  .markdown-body video {
+    max-width: 100%;
+    border-radius: var(--r-md);
+  }
+
+  .markdown-body hr {
+    margin: 1.5em 0;
+    border: 0;
+    border-top: 1px solid var(--border-color);
+  }
+}
+
+/*
+ * 聚焦态放在 @layer 之外:
+ * Tailwind 的 border-line / shadow-sm 位于 utilities 层,会覆盖 components 层里的同名属性。
+ * 无层级样式优先级高于所有 layer,确保聚焦边框与柔和光晕实际生效。
+ */
+.composer {
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-color));
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--accent) 8%, transparent),
+    0 1px 2px rgb(0 0 0 / 0.04);
+}
+
+@keyframes markdown-cursor {
+  0%,
+  45% {
+    opacity: 1;
+  }
+
+  50%,
+  100% {
+    opacity: 0.15;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
