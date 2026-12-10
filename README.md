@@ -1,0 +1,252 @@
+# StreamChat UI
+
+> 一个使用 Vue 3 + TypeScript 构建的轻量级 AI 流式聊天界面,面向桌面与移动端,支持 Markdown、代码高亮、附件、会话持久化和异常恢复。
+
+![Vue](https://img.shields.io/badge/Vue-3.5-42b883?logo=vue.js&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178c6?logo=typescript&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-8.4-646cff?logo=vite&logoColor=white)
+![Vitest](https://img.shields.io/badge/Vitest-91%20tests-6da13f?logo=vitest&logoColor=white)
+
+![StreamChat UI 桌面欢迎页](screenshots/ui-after-01-welcome-1440.png)
+
+## 项目简介
+
+StreamChat UI 是一个完整的 AI 聊天界面作品集项目。它使用本地 Mock 模拟流式回复,不依赖真实模型服务,因此可以直接克隆运行。
+
+项目重点不在"接入模型",而在于把聊天产品的完整体验做扎实:
+
+- 流式输出、停止生成、重新生成与会话隔离
+- Markdown 渲染、代码高亮、代码复制、长内容滚动
+- 附件选择、预览、校验与 Object URL 生命周期
+- localStorage 持久化、刷新恢复、损坏数据保护
+- 桌面/移动端响应式布局、深色模式
+- 会话搜索、后台生成、可访问性细节
+
+## 功能特性
+
+### 对话与流式输出
+
+- Mock 分片流式回复,支持用户中途停止。
+- 切换会话时生成继续在后台进行,不会把原会话截断。
+- 顶栏会区分「生成中」和「后台生成中」,在任意会话都可以停止后台生成。
+- 同一时间只运行一个生成任务;后台生成期间其他会话的输入会保持锁定,以避免多个流互相覆盖。
+- 会话切换、重新生成、删除会话均带有 runId / conversationId / messageId 隔离。
+
+### Markdown 与代码
+
+- markdown-it 渲染标题、列表、引用、表格等常用语法。
+- highlight.js 按需注册 10 种常用语言,流式期间关闭高亮、结束后完整高亮。
+- 代码块提供语言标签、复制按钮和成功/失败反馈。
+- 表格与代码块在窄屏下使用容器内横向滚动,不撑破页面。
+- 安全配置:`html: false`、URL 协议白名单、外链 `noopener noreferrer`、未知语言安全降级。
+
+### 附件
+
+- 支持图片与常见文档附件,单条消息最多 5 个。
+- 图片限制 5 MB,普通文件限制 10 MB。
+- 图片使用本地 Object URL 预览,消息发送后保留,删除消息/会话时释放。
+- 附件元数据会随聊天记录持久化;刷新后图片显示「刷新后不可预览」占位。
+- Object URL 不会写入 localStorage。
+
+### 持久化与异常恢复
+
+- 自动保存到 `localStorage`,流式期间 700ms 节流,结束/停止/切换时立即保存。
+- 刷新后恢复会话与消息,`pending / streaming` 状态恢复为 `stopped`。
+- 未知数据版本、损坏 JSON、部分损坏数据均有保护策略:
+  - 原始数据不会被空状态自动覆盖;
+  - 损坏数据写入备份 Key;
+  - 部分恢复会保留合法内容并提示;
+  - 用户可通过顶栏「重置」显式解除保护。
+- 存储异常时聊天仍可继续,错误状态不会反复闪烁。
+
+### 搜索与导航
+
+- 按会话标题搜索,大小写不敏感。
+- 显示搜索结果数量,支持一键清除。
+- 无结果时提供明确空状态。
+- 新建对话会自动清除搜索词。
+- 桌面侧栏可折叠,移动端使用抽屉 + 遮罩,支持 Escape 关闭。
+
+### 界面与可访问性
+
+- Clean Minimal 视觉方向,复用 CSS Variables 与 Tailwind CSS。
+- 桌面 1440 / 1280 / 1024、移动 390 / 375 均已回归。
+- 浅色 / 深色主题,主题切换同步 `theme-color`。
+- 按钮保留语义与 `aria-label`,消息滚动区可通过 Tab 聚焦并用键盘滚动。
+- 尊重 `prefers-reduced-motion`。
+
+## 技术栈
+
+| 分类 | 技术 |
+| --- | --- |
+| 框架 | Vue 3.5(`<script setup>`) |
+| 语言 | TypeScript 6(strict) |
+| 状态 | Pinia 4 |
+| 构建 | Vite 8 |
+| 样式 | Tailwind CSS 4 + CSS Variables |
+| Markdown | markdown-it 15 |
+| 高亮 | highlight.js 11(按语言注册) |
+| 图标 | lucide-vue-next |
+| 测试 | Vitest 5 + jsdom |
+
+## 快速开始
+
+要求 Node.js 20.19+ 或 22.12+。
+
+```bash
+npm install
+npm run dev
+```
+
+Windows 用户也可以直接双击 `start.bat`。脚本会检查 Node/npm,缺少依赖时自动安装,并打开浏览器。
+
+### 其他命令
+
+```bash
+npm run typecheck   # vue-tsc --noEmit
+npm run test        # Vitest,91 项测试
+npm run build       # 类型检查 + 生产构建
+npm run preview     # 预览生产构建
+```
+
+## 项目结构
+
+```text
+.
+├─ public/
+│  └─ favicon.svg
+├─ screenshots/          # 各阶段与视觉回归截图
+├─ src/
+│  ├─ components/
+│  │  ├─ ChatInput.vue   # 输入、附件、发送/停止
+│  │  ├─ ChatSidebar.vue # 会话列表、搜索、主题与用户信息
+│  │  ├─ MessageItem.vue # 单条消息、Markdown、附件、状态
+│  │  └─ MessageList.vue # 消息区、欢迎页、滚动与复制
+│  ├─ composables/
+│  │  ├─ useMarkdown.ts
+│  │  └─ useAutoScroll.ts
+│  ├─ services/
+│  │  ├─ chatService.ts  # ChatService 接口与 Mock 实现
+│  │  └─ persistenceService.ts
+│  ├─ stores/
+│  │  └─ chat.ts         # 会话、流式、附件、持久化状态
+│  ├─ types/chat.ts
+│  ├─ App.vue
+│  ├─ ChatPanel.vue      # 页面组合根
+│  ├─ main.ts
+│  └─ style.css
+├─ index.html
+├─ start.bat
+├─ tsconfig.json
+└─ vite.config.ts
+```
+
+## 架构说明
+
+```text
+ChatInput
+   ↓
+Pinia Store (sendMessage / startStream)
+   ↓
+ChatService.streamChat({ messages, signal, onDelta })
+   ↓
+流式分片 → onDelta → 目标会话消息 → persistThrottled
+```
+
+### ChatService
+
+`ChatService` 是唯一的模型边界:
+
+```ts
+interface ChatService {
+  streamChat(params: {
+    messages: ReadonlyArray<ChatHistoryMessage>
+    signal: AbortSignal
+    onDelta: (delta: string) => void
+  }): Promise<void>
+}
+```
+
+当前使用本地 `mockChatService`。未来接入真实模型时,只需要提供同一接口的实现;由于 API Key 不能放在浏览器中,真实实现应通过服务端代理转发流式响应。`src/services/chatService.spec.ts` 与 `src/stores/chat.spec.ts` 已覆盖取消、错误和流式生命周期。
+
+### 状态与并发保护
+
+- `activeRunId` 使旧任务的所有回调失效。
+- `onDelta`、`then`、`catch`、`finally` 都会检查 runId。
+- 切换会话只改变当前视图,不中断后台流。
+- 删除正在生成的会话会接管并停止任务。
+- 附件 Object URL 有明确所有权,重复释放受保护。
+
+### 持久化
+
+- 主 Key:`streamchat-ui:chat-state`
+- 备份 Key:`streamchat-ui:chat-state:backup`
+- 数据版本:`version: 1`
+- 只持久化安全字段,不保存 Object URL、AbortController、runId 等运行时数据。
+
+## 界面预览
+
+| 桌面聊天 | 深色模式 |
+| --- | --- |
+| ![桌面聊天](screenshots/ui-after-02-chat-1440.png) | ![深色模式](screenshots/ui-after-05-dark-1440.png) |
+
+| 附件状态 | 搜索 |
+| --- | --- |
+| ![附件状态](screenshots/ui-after-04-attachments.png) | ![搜索](screenshots/ui-after-15-search-1440.png) |
+
+| 390px 欢迎页 | 390px 聊天 |
+| --- | --- |
+| ![390px 欢迎页](screenshots/ui-after-06-welcome-390.png) | ![390px 聊天](screenshots/ui-after-07-chat-390.png) |
+
+| 375px 抽屉 | 持久化异常保护 |
+| --- | --- |
+| ![375px 抽屉](screenshots/ui-after-08-sidebar-375.png) | ![异常保护](screenshots/ui-after-12-protection.png) |
+
+更多截图见 [`screenshots/`](screenshots/)。
+
+## 测试与质量
+
+```text
+Test Files  5 passed (5)
+Tests       91 passed (91)
+```
+
+覆盖范围包括:
+
+- Mock 流式分片、取消、错误与回调异常
+- 会话切换 / 新建 / 删除 / 重新生成
+- 后台生成与跨会话隔离
+- 附件校验、Object URL 释放与跨会话隔离
+- localStorage 正常恢复、损坏数据保护、部分恢复、备份与重置
+- Markdown 渲染、XSS 防护、代码高亮
+- 智能滚动与程序滚动识别
+- 会话搜索、响应式布局与键盘滚动(浏览器实测)
+
+已通过:
+
+- `npm run typecheck`
+- `npm test`
+- `npm run build`
+- 浏览器回归(Chrome 桌面与移动端模拟)
+
+## 已知限制
+
+- 当前使用本地 Mock 回复,不调用真实模型,也不产生 API 费用。
+- 搜索范围为会话标题,不搜索消息正文。
+- 主题选择不跨刷新持久化。
+- 附件不会被上传或解析,刷新后图片只能显示占位。
+- 单流模型:后台生成期间其他会话不能并行发送,需要停止或等待当前流结束。
+- localStorage 为单浏览器存储,不做多标签同步或云同步。
+- 长会话使用普通列表渲染,暂未引入虚拟列表。
+
+## Roadmap
+
+- 通过服务端代理接入真实模型流式 API
+- 主题偏好持久化
+- 消息正文搜索与匹配片段
+- 附件上传与视觉模型支持
+- 更长会话的渲染优化
+
+## 说明
+
+本项目用于学习与前端作品集展示。Mock 回复内容仅用于演示交互,不代表真实模型输出。
