@@ -39,7 +39,7 @@ test('不同会话可以并发生成，停止操作只影响当前会话', async
   await page.getByRole('button', { name: '停止生成' }).click()
 
   await expect(page.getByText('1 个后台任务')).toBeVisible()
-  await expect(page.getByText('已停止生成')).toBeVisible()
+  await expect(page.getByText('已停止生成', { exact: true })).toBeVisible()
 
   await expect
     .poll(
@@ -79,7 +79,7 @@ test('不同会话可以并发生成，停止操作只影响当前会话', async
     .getByRole('navigation', { name: '会话列表' })
     .getByRole('button', { name: /^用 JavaScript 写一个防抖函数/ })
     .click()
-  await expect(page.getByText('已停止生成')).toBeVisible()
+  await expect(page.getByText('已停止生成', { exact: true })).toBeVisible()
 })
 
 test('推荐问题保留用户草稿，不误发草稿附件', async ({ page }) => {
@@ -131,4 +131,80 @@ test('显式主题选择跨刷新保留，并优先于系统深色偏好', async
   await expect(
     page.getByRole('button', { name: '切换到深色模式' }),
   ).toBeVisible()
+})
+
+test('切换会话会恢复各自未发送的文字与附件草稿', async ({ page }) => {
+  await openFreshApp(page)
+
+  await sendPrompt(page, '请解释 Vue 3 响应式原理')
+  await expect(
+    page.getByRole('button', { name: '停止生成' }),
+  ).toBeVisible()
+  await page.getByRole('button', { name: '停止生成' }).click()
+
+  await page.getByRole('button', { name: '新建对话' }).click()
+  const input = page.getByLabel('消息输入框')
+  await input.fill('第二个会话的草稿')
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'draft-second.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('second draft'),
+  })
+  await expect(page.getByText('draft-second.txt')).toBeVisible()
+
+  const conversationList = page.getByRole('navigation', { name: '会话列表' })
+  await conversationList
+    .getByRole('button', { name: '请解释 Vue 3 响应式原理', exact: true })
+    .click()
+  await expect(input).toHaveValue('')
+  await expect(page.getByText('draft-second.txt')).toHaveCount(0)
+
+  await conversationList
+    .getByRole('button', { name: '新对话', exact: true })
+    .click()
+  await expect(input).toHaveValue('第二个会话的草稿')
+  await expect(page.getByText('draft-second.txt')).toBeVisible()
+})
+
+test('移动端抽屉正确管理焦点、背景隔离与 Escape 关闭', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await openFreshApp(page)
+
+  const menuButton = page.getByRole('button', { name: '打开会话列表' })
+  const panel = page.locator('#chat-sidebar')
+  const main = page.locator('main')
+
+  await expect(menuButton).toHaveAttribute('aria-expanded', 'false')
+  await expect
+    .poll(() => panel.evaluate((element) => (element as HTMLElement).inert))
+    .toBe(true)
+  await expect(panel).toHaveAttribute('aria-hidden', 'true')
+
+  await menuButton.focus()
+  await menuButton.click()
+
+  await expect(menuButton).toHaveAttribute('aria-expanded', 'true')
+  await expect(panel).toHaveAttribute('role', 'dialog')
+  await expect(panel).toHaveAttribute('aria-modal', 'true')
+  await expect(panel).not.toHaveAttribute('aria-hidden', 'true')
+  await expect
+    .poll(() => main.evaluate((element) => (element as HTMLElement).inert))
+    .toBe(true)
+  await expect(
+    page.getByRole('button', { name: '关闭会话列表' }),
+  ).toBeFocused()
+
+  await page.keyboard.press('Shift+Tab')
+  expect(
+    await panel.evaluate((element) =>
+      element.contains(document.activeElement),
+    ),
+  ).toBe(true)
+
+  await page.keyboard.press('Escape')
+  await expect(menuButton).toHaveAttribute('aria-expanded', 'false')
+  await expect(menuButton).toBeFocused()
+  await expect
+    .poll(() => panel.evaluate((element) => (element as HTMLElement).inert))
+    .toBe(true)
 })

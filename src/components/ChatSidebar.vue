@@ -94,8 +94,9 @@ function confirmDelete(id: string) {
       </button>
 
       <button
+        data-sidebar-close
         type="button"
-        class="inline-flex size-9 items-center justify-center rounded-control text-muted transition-colors hover:bg-hover hover:text-ink lg:hidden"
+        class="inline-flex size-11 items-center justify-center rounded-control text-muted transition-colors hover:bg-hover hover:text-ink lg:hidden"
         aria-label="关闭会话列表"
         @click="emit('close')"
       >
@@ -107,7 +108,7 @@ function confirmDelete(id: string) {
     <div class="px-2.5 pb-2">
       <button
         type="button"
-        class="flex h-9 w-full items-center gap-2.5 rounded-control px-2.5 text-[13px] font-medium text-ink transition-colors hover:bg-hover active:bg-hover/80"
+        class="flex h-10 w-full items-center gap-2.5 rounded-control px-2.5 text-[13px] font-medium text-ink transition-colors hover:bg-hover active:bg-hover/80"
         @click="handleNewChat"
       >
         <span
@@ -131,12 +132,12 @@ function confirmDelete(id: string) {
           spellcheck="false"
           placeholder="搜索对话"
           aria-label="搜索对话"
-          class="h-9 w-full rounded-control border border-line/80 bg-canvas pl-8 pr-8 text-[13px] text-ink outline-none transition-colors placeholder:text-muted/70 focus:border-accent/45 focus:ring-2 focus:ring-accent/10"
+          class="h-10 w-full rounded-control border border-line/80 bg-canvas pl-9 pr-10 text-[13px] text-ink outline-none transition-colors placeholder:text-muted focus:border-accent/45 focus:ring-2 focus:ring-accent/10"
         />
         <button
           v-if="query"
           type="button"
-          class="absolute right-1.5 top-1/2 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-muted transition-colors hover:bg-hover hover:text-ink"
+          class="absolute right-0.5 top-1/2 inline-flex size-9 -translate-y-1/2 items-center justify-center rounded-full text-muted transition-colors hover:bg-hover hover:text-ink"
           aria-label="清除搜索"
           title="清除搜索"
           @click="clearSearch"
@@ -149,7 +150,7 @@ function confirmDelete(id: string) {
     <!-- 最近对话 -->
     <nav class="scroll-area min-h-0 flex-1 overflow-y-auto px-2.5 py-2" aria-label="会话列表">
       <p
-        class="px-2 pb-2 pt-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted/80"
+        class="px-2 pb-2 pt-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted"
         aria-live="polite"
       >
         {{ normalizedQuery ? `搜索结果 · ${filteredConversations.length}` : '最近对话' }}
@@ -208,7 +209,7 @@ function confirmDelete(id: string) {
 
             <button
               type="button"
-              class="inline-flex size-8 shrink-0 items-center justify-center rounded-control text-muted opacity-60 transition-colors hover:bg-hover hover:text-danger focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+              class="inline-flex size-10 shrink-0 items-center justify-center rounded-control text-muted transition-colors hover:bg-hover hover:text-danger lg:size-8 lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100"
               :aria-label="`删除会话：${conversation.title}`"
               :title="`删除会话：${conversation.title}`"
               @click="requestDelete(conversation.id)"
@@ -224,7 +225,7 @@ function confirmDelete(id: string) {
         class="mx-1 mt-1 rounded-control border border-dashed border-line px-3 py-4 text-center"
       >
         <p class="text-xs font-medium text-muted">还没有对话</p>
-        <p class="mt-1 text-[11px] leading-4 text-muted/80">点击上方「新建对话」开始</p>
+        <p class="mt-1 text-[11px] leading-4 text-muted">点击上方「新建对话」开始</p>
       </div>
 
       <div
@@ -232,10 +233,10 @@ function confirmDelete(id: string) {
         class="mx-1 mt-1 rounded-control border border-dashed border-line px-3 py-5 text-center"
       >
         <p class="text-xs font-medium text-muted">没有找到相关对话</p>
-        <p class="mt-1 text-[11px] leading-4 text-muted/80">试试其他关键词</p>
+        <p class="mt-1 text-[11px] leading-4 text-muted">试试其他关键词</p>
         <button
           type="button"
-          class="mt-2 text-[11px] font-medium text-accent underline-offset-2 hover:underline"
+          class="mt-2 text-[11px] font-medium text-accent-text underline-offset-2 hover:underline"
           @click="clearSearch"
         >
           清除搜索
@@ -247,7 +248,7 @@ function confirmDelete(id: string) {
     <div class="shrink-0 border-t border-line px-2.5 py-2.5">
       <button
         type="button"
-        class="flex h-9 w-full items-center gap-2.5 rounded-control px-2.5 text-[13px] text-muted transition-colors hover:bg-hover hover:text-ink"
+        class="flex h-10 w-full items-center gap-2.5 rounded-control px-2.5 text-[13px] text-muted transition-colors hover:bg-hover hover:text-ink"
         :title="theme === 'light' ? '切换到深色模式' : '切换到浅色模式'"
         :aria-label="theme === 'light' ? '切换到深色模式' : '切换到浅色模式'"
         @click="emit('toggleTheme')"

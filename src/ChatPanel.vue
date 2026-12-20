@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { Loader2, Menu, PanelLeftOpen } from 'lucide-vue-next'
 import ChatSidebar from './components/ChatSidebar.vue'
 import MessageList from './components/MessageList.vue'
@@ -11,6 +11,17 @@ const store = useChatStore()
 const { theme, toggleTheme } = useTheme()
 const mobileSidebarOpen = ref(false)
 const desktopSidebarCollapsed = ref(false)
+const sidebarPanel = ref<HTMLElement | null>(null)
+const menuButton = ref<HTMLButtonElement | null>(null)
+
+let desktopMediaQuery: MediaQueryList | null = null
+if (
+  typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function'
+) {
+  desktopMediaQuery = window.matchMedia('(min-width: 1024px)')
+}
+const isDesktop = ref(desktopMediaQuery?.matches ?? true)
 
 const activeTitle = computed(() => store.activeConversation?.title ?? '新对话')
 const streamingBadge = computed(() => {
@@ -33,8 +44,39 @@ const streamingTitle = computed(() => {
     : ''
 })
 
+function getSidebarFocusableElements(): HTMLElement[] {
+  const panel = sidebarPanel.value
+  if (!panel) return []
+
+  return Array.from(
+    panel.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ),
+  ).filter((element) => element.offsetParent !== null)
+}
+
+async function openMobileSidebar() {
+  if (isDesktop.value) return
+  mobileSidebarOpen.value = true
+  await nextTick()
+  sidebarPanel.value
+    ?.querySelector<HTMLElement>('[data-sidebar-close]')
+    ?.focus()
+}
+
 function closeMobileSidebar() {
+  if (!mobileSidebarOpen.value) return
   mobileSidebarOpen.value = false
+  if (!isDesktop.value) {
+    void nextTick(() => menuButton.value?.focus())
+  }
+}
+
+function handleDesktopChange(event: MediaQueryListEvent) {
+  isDesktop.value = event.matches
+  if (event.matches && mobileSidebarOpen.value) {
+    mobileSidebarOpen.value = false
+  }
 }
 
 function handleNewChat() {
@@ -60,8 +102,32 @@ function handleRegenerate() {
 }
 
 function handleKeydown(event: KeyboardEvent) {
+  if (!mobileSidebarOpen.value) return
+
   if (event.key === 'Escape') {
+    event.preventDefault()
     closeMobileSidebar()
+    return
+  }
+
+  if (event.key !== 'Tab') return
+
+  const focusableElements = getSidebarFocusableElements()
+  if (focusableElements.length === 0) return
+
+  const first = focusableElements[0]!
+  const last = focusableElements[focusableElements.length - 1]!
+  const activeElement = document.activeElement
+
+  if (event.shiftKey && activeElement === first) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && activeElement === last) {
+    event.preventDefault()
+    first.focus()
+  } else if (!sidebarPanel.value?.contains(activeElement)) {
+    event.preventDefault()
+    first.focus()
   }
 }
 
@@ -72,14 +138,16 @@ function handlePageHide() {
 onMounted(() => {
   window.addEventListener('keydown', handleKeydown)
   window.addEventListener('pagehide', handlePageHide)
+  desktopMediaQuery?.addEventListener('change', handleDesktopChange)
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeydown)
   window.removeEventListener('pagehide', handlePageHide)
+  desktopMediaQuery?.removeEventListener('change', handleDesktopChange)
   store.stopAllGenerations()
   store.flushPersistence()
-  store.clearDraft()
+  store.clearAllDrafts()
 })
 </script>
 
@@ -95,11 +163,18 @@ onUnmounted(() => {
 
     <!-- 会话侧栏：桌面端常驻，移动端抽屉 -->
     <div
+      id="chat-sidebar"
+      ref="sidebarPanel"
       class="fixed inset-y-0 left-0 z-40 w-[272px] max-w-[85vw] shrink-0 border-r border-line bg-sidebar shadow-lg transition-transform duration-150 ease-out lg:static lg:z-auto lg:translate-x-0 lg:shadow-none"
       :class="[
         mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full',
         desktopSidebarCollapsed ? 'lg:hidden' : 'lg:block',
       ]"
+      :role="!isDesktop && mobileSidebarOpen ? 'dialog' : undefined"
+      :aria-modal="!isDesktop && mobileSidebarOpen ? 'true' : undefined"
+      :aria-label="!isDesktop ? '会话列表' : undefined"
+      :aria-hidden="!isDesktop && !mobileSidebarOpen ? 'true' : undefined"
+      :inert="!isDesktop && !mobileSidebarOpen"
     >
       <ChatSidebar
         :conversations="store.sortedConversations"
@@ -116,15 +191,21 @@ onUnmounted(() => {
     </div>
 
     <!-- 聊天主区域 -->
-    <main class="flex min-w-0 flex-1 flex-col bg-canvas">
+    <main
+      class="flex min-w-0 flex-1 flex-col bg-canvas"
+      :inert="mobileSidebarOpen"
+    >
       <header
         class="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-canvas px-3 sm:px-5"
       >
         <button
+          ref="menuButton"
           type="button"
-          class="inline-flex size-10 items-center justify-center rounded-control text-muted transition-colors hover:bg-hover hover:text-ink lg:hidden"
+          class="inline-flex size-11 items-center justify-center rounded-control text-muted transition-colors hover:bg-hover hover:text-ink lg:hidden"
           aria-label="打开会话列表"
-          @click="mobileSidebarOpen = true"
+          aria-controls="chat-sidebar"
+          :aria-expanded="mobileSidebarOpen"
+          @click="openMobileSidebar"
         >
           <Menu class="size-5" />
         </button>

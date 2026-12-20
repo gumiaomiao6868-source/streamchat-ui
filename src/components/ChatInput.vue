@@ -143,7 +143,7 @@ function handleFileChange(event: Event) {
 
             <button
               type="button"
-              class="absolute -right-2 -top-2 inline-flex size-7 items-center justify-center rounded-full border border-line bg-canvas text-muted shadow-sm transition-colors hover:bg-hover hover:text-ink active:bg-hover/80"
+              class="absolute -right-2.5 -top-2.5 inline-flex size-10 items-center justify-center rounded-full border border-line bg-canvas text-muted shadow-sm transition-colors hover:bg-hover hover:text-ink active:bg-hover/80"
               :aria-label="`移除附件 ${attachment.name}`"
               :title="`移除附件 ${attachment.name}`"
               @click="store.removeDraftAttachment(attachment.id)"
@@ -158,7 +158,7 @@ function handleFileChange(event: Event) {
           v-model="text"
           rows="1"
           placeholder="给 StreamChat 发送消息…"
-          class="block max-h-[200px] w-full resize-none overflow-y-auto bg-transparent px-4 pb-0.5 pt-3.5 text-base leading-6 text-ink placeholder:text-muted/80 focus:outline-none"
+          class="block max-h-[200px] w-full resize-none overflow-y-auto bg-transparent px-4 pb-0.5 pt-3.5 text-base leading-6 text-ink placeholder:text-muted focus:outline-none"
           aria-label="消息输入框"
           @keydown="handleKeydown"
           @compositionstart="handleCompositionStart"
@@ -168,7 +168,7 @@ function handleFileChange(event: Event) {
         <div class="flex items-center justify-between px-2.5 pb-2.5 pt-1.5">
           <button
             type="button"
-            class="inline-flex size-9 items-center justify-center rounded-control text-muted transition-colors hover:bg-hover hover:text-ink active:bg-hover/80"
+            class="inline-flex size-11 items-center justify-center rounded-control text-muted transition-colors hover:bg-hover hover:text-ink active:bg-hover/80 sm:size-9"
             aria-label="添加附件"
             title="添加图片或文件"
             @click="openFilePicker"
@@ -187,7 +187,7 @@ function handleFileChange(event: Event) {
 
           <button
             type="button"
-            class="inline-flex size-10 items-center justify-center rounded-full bg-accent text-accent-contrast shadow-sm transition-opacity hover:opacity-90 active:opacity-80 disabled:bg-hover disabled:text-muted disabled:shadow-none"
+            class="inline-flex size-11 items-center justify-center rounded-full bg-accent text-accent-contrast shadow-sm transition-opacity hover:opacity-90 active:opacity-80 disabled:bg-hover disabled:text-muted disabled:shadow-none"
             :disabled="!store.isStreaming && !canSend"
             :aria-label="store.isStreaming ? '停止生成' : '发送消息'"
             :title="store.isStreaming ? '停止生成' : '发送消息'"
@@ -222,7 +222,7 @@ function handleFileChange(event: Event) {
         <li class="flex justify-end">
           <button
             type="button"
-            class="rounded px-1.5 py-0.5 text-[11px] font-medium underline-offset-2 hover:underline"
+            class="rounded px-2 py-1 text-[11px] font-medium underline-offset-2 hover:underline"
             @click="store.clearAttachmentRejections()"
           >
             关闭提示
@@ -230,7 +230,7 @@ function handleFileChange(event: Event) {
         </li>
       </ul>
 
-      <p class="mt-2 min-h-4 text-center text-[11px] leading-4 text-muted/80">
+      <p class="mt-2 min-h-4 text-center text-[11px] leading-4 text-muted">
         本地 Mock 演示 · Enter 发送，Shift + Enter 换行
       </p>
     </div>

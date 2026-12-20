@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, watch } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { ComponentPublicInstance } from 'vue'
 import {
   ArrowDown,
@@ -23,6 +23,8 @@ const emit = defineEmits<{
   suggest: [text: string]
   regenerate: []
 }>()
+
+const liveAnnouncement = ref('')
 
 const {
   scrollContainerRef,
@@ -130,6 +132,37 @@ watch(
   { flush: 'post' },
 )
 
+watch(
+  () => {
+    const lastMessage = props.messages.at(-1)
+    return lastMessage
+      ? {
+          id: lastMessage.id,
+          role: lastMessage.role,
+          status: lastMessage.status,
+        }
+      : null
+  },
+  (current, previous) => {
+    if (
+      !current ||
+      !previous ||
+      current.id !== previous.id ||
+      current.role !== 'assistant' ||
+      current.status === previous.status
+    ) {
+      return
+    }
+
+    if (current.status === 'done') liveAnnouncement.value = 'StreamChat 回复完成'
+    else if (current.status === 'stopped')
+      liveAnnouncement.value = 'StreamChat 已停止生成'
+    else if (current.status === 'error')
+      liveAnnouncement.value = 'StreamChat 生成失败'
+  },
+  { flush: 'post' },
+)
+
 onBeforeUnmount(() => {
   for (const timer of copyFeedbackTimers.values()) {
     window.clearTimeout(timer)
@@ -140,6 +173,9 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="relative min-h-0 flex-1">
+    <p class="sr-only" aria-live="polite" aria-atomic="true">
+      {{ liveAnnouncement }}
+    </p>
     <div
       ref="scrollContainerRef"
       class="scroll-area h-full overflow-y-auto"

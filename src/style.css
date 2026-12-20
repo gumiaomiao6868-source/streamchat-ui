@@ -20,9 +20,10 @@
 
   --border-color: #e7e7e9;
   --accent: #10a37f;
+  --accent-text: #0f766e;
   --accent-contrast: #ffffff;
 
-  --danger: #dc2626;
+  --danger: #b91c1c;
   --danger-soft: #fef2f2;
   --danger-border: #fecaca;
   --danger-solid: #dc2626;
@@ -62,9 +63,10 @@
 
   --border-color: #383838;
   --accent: #10a37f;
+  --accent-text: #10a37f;
   --accent-contrast: #ffffff;
 
-  --danger: #f87171;
+  --danger: #fca5a5;
   --danger-soft: #3b1d1d;
   --danger-border: #7f1d1d;
   --danger-solid: #b91c1c;
@@ -92,6 +94,7 @@
   --color-muted: var(--text-secondary);
   --color-line: var(--border-color);
   --color-accent: var(--accent);
+  --color-accent-text: var(--accent-text);
   --color-accent-contrast: var(--accent-contrast);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
@@ -263,7 +266,7 @@
   }
 
   .markdown-body a {
-    color: var(--accent);
+    color: var(--accent-text);
     text-decoration: underline;
     text-underline-offset: 2px;
     overflow-wrap: anywhere;

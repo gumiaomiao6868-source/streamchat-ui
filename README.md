@@ -5,7 +5,7 @@
 ![Vue](https://img.shields.io/badge/Vue-3.5-42b883?logo=vue.js&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178c6?logo=typescript&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-8.4-646cff?logo=vite&logoColor=white)
-![Vitest](https://img.shields.io/badge/Vitest-104%20tests-6da13f?logo=vitest&logoColor=white)
+![Vitest](https://img.shields.io/badge/Vitest-106%20tests-6da13f?logo=vitest&logoColor=white)
 
 ![StreamChat UI 桌面欢迎页](screenshots/ui-after-01-welcome-1440.png)
 
@@ -66,14 +66,17 @@ StreamChat UI 是一个完整的 AI 聊天界面作品集项目。它使用本�
 - 显示搜索结果数量,支持一键清除。
 - 无结果时提供明确空状态。
 - 最近对话按最后消息更新时间排序,重复新建会复用已有空会话。
+- 每个会话独立保留未发送的文字和附件草稿,切换后自动恢复;删除会话时释放对应附件 URL。
 - 新建对话会自动清除搜索词。
-- 桌面侧栏可折叠,移动端使用抽屉 + 遮罩,支持 Escape 关闭。
+- 桌面侧栏可折叠,移动端抽屉提供焦点转移、焦点陷阱、背景 `inert` 与 Escape 关闭。
 
 ### 界面与可访问性
 
 - Clean Minimal 视觉方向,复用 CSS Variables 与 Tailwind CSS。
 - 桌面 1440 / 1280 / 1024、移动 390 / 375 均已回归。
 - 浅色 / 深色主题持久化,首次访问跟随系统偏好,首帧前应用并同步 `theme-color`。
+- 主题文字、辅助说明、危险提示和 Markdown 链接均按 WCAG AA 文本对比度校准。
+- 流式回复结束、停止或失败时通过 `aria-live` 进行非打扰式播报。
 - 按钮保留语义与 `aria-label`,消息滚动区可通过 Tab 聚焦并用键盘滚动。
 - 尊重 `prefers-reduced-motion`。
 
@@ -106,8 +109,8 @@ Windows 用户也可以直接双击 `start.bat`。脚本会检查 Node/npm,缺�
 
 ```bash
 npm run typecheck   # vue-tsc --noEmit
-npm run test        # Vitest,104 项单元/组合测试
-npm run test:e2e    # Playwright,3 项真实浏览器回归
+npm run test        # Vitest,106 项单元/组合测试
+npm run test:e2e    # Playwright,5 项真实浏览器回归
 npm run build       # 类型检查 + 生产构建
 npm run preview     # 预览生产构建
 ```
@@ -121,7 +124,7 @@ npm run preview     # 预览生产构建
 ├─ public/
 │  └─ favicon.svg
 ├─ e2e/
-│  └─ app.spec.ts        # 并发流、草稿与主题浏览器回归
+│  └─ app.spec.ts        # 并发流、草稿、主题与移动端抽屉回归
 ├─ screenshots/          # 各阶段与视觉回归截图
 ├─ src/
 │  ├─ components/
@@ -218,16 +221,16 @@ interface ChatService {
 
 ```text
 Test Files  7 passed (7)
-Tests       104 passed (104)
+Tests       106 passed (106)
 
-Playwright: 3 passed (3)
+Playwright: 5 passed (5)
 ```
 
 覆盖范围包括:
 
 - Mock 流式分片、取消、错误与回调异常
 - 会话切换 / 新建 / 删除 / 重新生成
-- 草稿归属、推荐问题与最近会话排序
+- 按会话草稿恢复、推荐问题与最近会话排序
 - 多会话并发生成、按会话停止与跨会话隔离
 - 附件校验、Object URL 释放与跨会话隔离
 - localStorage 正常恢复、损坏数据保护、部分恢复、备份与重置
@@ -235,7 +238,7 @@ Playwright: 3 passed (3)
 - Markdown 渲染、XSS 防护、代码高亮
 - 智能滚动与程序滚动识别
 - 主题偏好读取、持久化与首帧应用
-- 会话搜索、响应式布局与键盘滚动(浏览器实测)
+- 移动端抽屉焦点管理、背景隔离与键盘滚动
 
 已通过:
 
@@ -243,7 +246,7 @@ Playwright: 3 passed (3)
 - `npm test`
 - `npm run test:e2e`
 - `npm run build`
-- Playwright + Chrome 浏览器回归
+- Playwright + Chrome 浏览器回归(并发流、草稿、主题与移动端抽屉)
 
 ## 已知限制
 

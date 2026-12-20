@@ -960,23 +960,50 @@ describe('附件状态与生命周期', () => {
     expect(userMessage.attachments[0]!.url).toBe(attachment.url)
   })
 
-  it('切换或新建会话会清理草稿并 revoke 草稿图片 URL', () => {
+  it('切换会话会恢复各自草稿与附件预览，删除会话时只释放对应草稿', () => {
     const store = useChatStore()
     const firstId = store.createConversation()
+    store.draftText = '第一会话草稿'
     store.addDraftAttachments([makeFile('a.png', 'image/png', 1024)])
     const firstUrl = store.draftAttachments[0]!.url
 
     const secondId = store.createConversation()
-    expect(revokeObjectURLSpy).toHaveBeenCalledWith(firstUrl)
+    expect(store.activeConversationId).toBe(secondId)
+    expect(store.draftText).toBe('')
     expect(store.draftAttachments).toHaveLength(0)
+    expect(revokeObjectURLSpy).not.toHaveBeenCalled()
 
+    store.draftText = '第二会话草稿'
     store.addDraftAttachments([makeFile('b.png', 'image/png', 1024)])
     const secondUrl = store.draftAttachments[0]!.url
     store.selectConversation(firstId)
 
-    expect(revokeObjectURLSpy).toHaveBeenCalledWith(secondUrl)
+    expect(store.draftText).toBe('第一会话草稿')
+    expect(store.draftAttachments[0]?.url).toBe(firstUrl)
+    expect(revokeObjectURLSpy).not.toHaveBeenCalled()
+
+    store.selectConversation(secondId)
+    expect(store.draftText).toBe('第二会话草稿')
+    expect(store.draftAttachments[0]?.url).toBe(secondUrl)
+
+    store.deleteConversation(firstId)
+    expect(revokeObjectURLSpy).toHaveBeenCalledWith(firstUrl)
+    expect(revokeObjectURLSpy).not.toHaveBeenCalledWith(secondUrl)
+    expect(store.draftText).toBe('第二会话草稿')
+    expect(secondId).not.toBe(firstId)
+  })
+
+  it('新建会话保持新草稿为空，不覆盖旧会话草稿', () => {
+    const store = useChatStore()
+    const firstId = store.createConversation()
+    store.draftText = '旧会话尚未发送的内容'
+
+    const secondId = store.createConversation()
+
+    expect(store.draftText).toBe('')
     expect(store.draftAttachments).toHaveLength(0)
-    expect(store.activeConversationId).toBe(firstId)
+    store.selectConversation(firstId)
+    expect(store.draftText).toBe('旧会话尚未发送的内容')
     expect(secondId).not.toBe(firstId)
   })
 
@@ -1007,6 +1034,23 @@ describe('附件状态与生命周期', () => {
 
     expect(revokeObjectURLSpy).toHaveBeenCalledTimes(1)
     expect(revokeObjectURLSpy).toHaveBeenCalledWith(url)
+  })
+
+  it('清空全部会话草稿会释放所有尚未发送的图片 URL', () => {
+    const store = useChatStore()
+    store.createConversation()
+    store.addDraftAttachments([makeFile('first.png', 'image/png', 1024)])
+    const firstUrl = store.draftAttachments[0]!.url
+
+    store.createConversation()
+    store.addDraftAttachments([makeFile('second.png', 'image/png', 1024)])
+    const secondUrl = store.draftAttachments[0]!.url
+
+    store.clearAllDrafts()
+
+    expect(revokeObjectURLSpy).toHaveBeenCalledWith(firstUrl)
+    expect(revokeObjectURLSpy).toHaveBeenCalledWith(secondUrl)
+    expect(store.draftAttachments).toHaveLength(0)
   })
 
   it('切换会话不会释放已发送消息仍在使用的图片 URL', async () => {

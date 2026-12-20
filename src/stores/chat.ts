@@ -29,6 +29,12 @@ interface StreamRuntime {
   controller: AbortController
 }
 
+interface ConversationDraft {
+  text: string
+  attachments: ChatAttachment[]
+  rejections: AttachmentRejection[]
+}
+
 export interface SendMessageOptions {
   /** 默认消费当前输入草稿；推荐问题等显式消息可设为 false，避免附带未发送内容。 */
   consumeDraft?: boolean
@@ -43,6 +49,7 @@ const MAX_IMAGE_SIZE = 5 * 1024 * 1024
 const MAX_FILE_SIZE = 10 * 1024 * 1024
 const TITLE_MAX_LENGTH = 24
 const PERSIST_THROTTLE_MS = 700
+const PENDING_CONVERSATION_DRAFT_KEY = '__pending-conversation__'
 
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif'])
 const IMAGE_MIME_TYPES = new Set([
@@ -238,9 +245,7 @@ export const useChatStore = defineStore('chat', () => {
   const conversations = ref<Conversation[]>([])
   const activeConversationId = ref<string | null>(null)
   const streamingByConversation = ref<Record<string, StreamingState>>({})
-  const draftText = ref('')
-  const draftAttachments = ref<ChatAttachment[]>([])
-  const attachmentRejections = ref<AttachmentRejection[]>([])
+  const draftsByConversation = ref<Record<string, ConversationDraft>>({})
   const persistenceStatus = ref<PersistenceStatus>('idle')
   const persistenceError = ref<string | null>(null)
   const persistenceLoadStatus = ref<PersistenceLoadStatus>('empty')
@@ -253,6 +258,42 @@ export const useChatStore = defineStore('chat', () => {
   let lastPersistAt = 0
   let persistenceDirty = false
   let persistTimer: number | null = null
+
+  const activeDraftKey = computed(
+    () => activeConversationId.value ?? PENDING_CONVERSATION_DRAFT_KEY,
+  )
+
+  function ensureDraft(key = activeDraftKey.value): ConversationDraft {
+    if (!draftsByConversation.value[key]) {
+      draftsByConversation.value = {
+        ...draftsByConversation.value,
+        [key]: {
+          text: '',
+          attachments: [],
+          rejections: [],
+        },
+      }
+    }
+    return draftsByConversation.value[key]!
+  }
+
+  const draftText = computed<string>({
+    get: () =>
+      draftsByConversation.value[activeDraftKey.value]?.text ?? '',
+    set: (value) => {
+      ensureDraft().text = value
+    },
+  })
+
+  const draftAttachments = computed(
+    () =>
+      draftsByConversation.value[activeDraftKey.value]?.attachments ?? [],
+  )
+
+  const attachmentRejections = computed(
+    () =>
+      draftsByConversation.value[activeDraftKey.value]?.rejections ?? [],
+  )
 
   const activeConversation = computed(
     () =>
@@ -468,15 +509,17 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   function clearAttachmentRejections() {
-    attachmentRejections.value = []
+    const draft = draftsByConversation.value[activeDraftKey.value]
+    if (draft) draft.rejections = []
   }
 
   function addDraftAttachments(files: File[]): AttachmentRejection[] {
-    attachmentRejections.value = []
+    const draft = ensureDraft()
+    draft.rejections = []
     const rejections: AttachmentRejection[] = []
     const remainingSlots = Math.max(
       0,
-      MAX_ATTACHMENTS - draftAttachments.value.length,
+      MAX_ATTACHMENTS - draft.attachments.length,
     )
     let accepted = 0
 
@@ -505,7 +548,7 @@ export const useChatStore = defineStore('chat', () => {
         }
       }
 
-      draftAttachments.value.push({
+      draft.attachments.push({
         id: createId('att'),
         name: file.name,
         type: validation.type,
@@ -517,29 +560,70 @@ export const useChatStore = defineStore('chat', () => {
       accepted += 1
     }
 
-    attachmentRejections.value = rejections
+    draft.rejections = rejections
     return rejections
   }
 
   function removeDraftAttachment(id: string) {
-    const index = draftAttachments.value.findIndex(
+    const draft = draftsByConversation.value[activeDraftKey.value]
+    if (!draft) return
+
+    const index = draft.attachments.findIndex(
       (attachment) => attachment.id === id,
     )
     if (index === -1) return
 
-    const [removed] = draftAttachments.value.splice(index, 1)
+    const [removed] = draft.attachments.splice(index, 1)
     if (removed) revokeAttachment(removed)
   }
 
   function clearDraftAttachments() {
-    revokeAttachments(draftAttachments.value)
-    draftAttachments.value = []
-    attachmentRejections.value = []
+    const draft = draftsByConversation.value[activeDraftKey.value]
+    if (!draft) return
+
+    revokeAttachments(draft.attachments)
+    draft.attachments = []
+    draft.rejections = []
   }
 
   function clearDraft() {
-    draftText.value = ''
-    clearDraftAttachments()
+    const draft = draftsByConversation.value[activeDraftKey.value]
+    if (!draft) return
+
+    draft.text = ''
+    revokeAttachments(draft.attachments)
+    draft.attachments = []
+    draft.rejections = []
+  }
+
+  function discardDraftForConversation(conversationId: string) {
+    const draft = draftsByConversation.value[conversationId]
+    if (!draft) return
+
+    revokeAttachments(draft.attachments)
+    const next = { ...draftsByConversation.value }
+    delete next[conversationId]
+    draftsByConversation.value = next
+  }
+
+  function clearAllDrafts() {
+    for (const draft of Object.values(draftsByConversation.value)) {
+      revokeAttachments(draft.attachments)
+    }
+    draftsByConversation.value = {}
+  }
+
+  function migratePendingDraft(conversationId: string) {
+    const pendingDraft =
+      draftsByConversation.value[PENDING_CONVERSATION_DRAFT_KEY]
+    if (!pendingDraft) return
+
+    const next = {
+      ...draftsByConversation.value,
+      [conversationId]: pendingDraft,
+    }
+    delete next[PENDING_CONVERSATION_DRAFT_KEY]
+    draftsByConversation.value = next
   }
 
   function isCurrentRun(conversationId: string, runId: number): boolean {
@@ -693,13 +777,12 @@ export const useChatStore = defineStore('chat', () => {
       updatedAt: now,
     }
     conversations.value.unshift(conversation)
+    migratePendingDraft(conversation.id)
     activeConversationId.value = conversation.id
     return conversation
   }
 
   function createConversation(): string {
-    clearDraft()
-
     const now = Date.now()
     const conversation: Conversation = {
       id: createId('conv'),
@@ -710,6 +793,9 @@ export const useChatStore = defineStore('chat', () => {
     }
 
     conversations.value.unshift(conversation)
+    if (activeConversationId.value === null) {
+      migratePendingDraft(conversation.id)
+    }
     activeConversationId.value = conversation.id
     markPersistenceDirty()
     persistNow()
@@ -734,7 +820,6 @@ export const useChatStore = defineStore('chat', () => {
 
     // 普通切换只改变当前会话，不中断后台生成。
     // 流式回调始终按 conversationId / messageId 写入原会话，不会污染当前会话。
-    clearDraft()
     activeConversationId.value = id
     markPersistenceDirty()
     persistNow()
@@ -756,10 +841,10 @@ export const useChatStore = defineStore('chat', () => {
     revokeAttachments(
       conversation.messages.flatMap((message) => message.attachments),
     )
+    discardDraftForConversation(id)
     conversations.value.splice(index, 1)
 
     if (deletingActive) {
-      clearDraft()
       const next =
         conversations.value[Math.min(index, conversations.value.length - 1)] ??
         null
@@ -801,9 +886,12 @@ export const useChatStore = defineStore('chat', () => {
 
     if (consumeDraft) {
       // 所有权转移：草稿清空但不 revoke，消息继续持有图片 URL
-      draftAttachments.value = []
-      attachmentRejections.value = []
-      draftText.value = ''
+      const draft = draftsByConversation.value[conversation.id]
+      if (draft) {
+        draft.text = ''
+        draft.attachments = []
+        draft.rejections = []
+      }
     }
 
     const assistantMessage: ChatMessage = {
@@ -864,6 +952,7 @@ export const useChatStore = defineStore('chat', () => {
     }
     streamRuntimes.clear()
     streamingByConversation.value = {}
+    clearAllDrafts()
     clearScheduledPersistence()
   }
 
@@ -903,6 +992,7 @@ export const useChatStore = defineStore('chat', () => {
     addDraftAttachments,
     removeDraftAttachment,
     clearDraft,
+    clearAllDrafts,
     clearDraftAttachments,
     clearAttachmentRejections,
   }
