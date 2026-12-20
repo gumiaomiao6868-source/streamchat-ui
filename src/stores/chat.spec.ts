@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MockInstance } from 'vitest'
-import { createPinia, setActivePinia } from 'pinia'
+import { createPinia, disposePinia, setActivePinia } from 'pinia'
+import type { Pinia } from 'pinia'
 import { useChatStore } from './chat'
 import { chatService } from '../services/chatService'
 import {
@@ -82,6 +83,7 @@ function makeFile(name: string, type: string, size: number): File {
 let createObjectURLSpy: MockInstance
 let revokeObjectURLSpy: MockInstance
 let urlSequence = 0
+let activePinia: Pinia | null = null
 
 beforeAll(() => {
   if (typeof URL.createObjectURL !== 'function') {
@@ -101,8 +103,10 @@ beforeAll(() => {
 })
 
 beforeEach(() => {
+  if (activePinia) disposePinia(activePinia)
   window.localStorage.clear()
-  setActivePinia(createPinia())
+  activePinia = createPinia()
+  setActivePinia(activePinia)
   runs.length = 0
   urlSequence = 0
   streamChatMock.mockReset()
@@ -117,8 +121,11 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  if (activePinia) disposePinia(activePinia)
+  activePinia = null
   createObjectURLSpy.mockRestore()
   revokeObjectURLSpy.mockRestore()
+  vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
@@ -159,6 +166,82 @@ describe('Store 核心状态流转', () => {
     expect(assistantMessage.status).toBe('done')
     expect(store.isStreaming).toBe(false)
     expect(store.streaming).toBeNull()
+  })
+
+  it('普通发送会消费 Store 中的草稿文字', () => {
+    const store = useChatStore()
+    store.draftText = '  由 Store 托管的草稿  '
+
+    expect(store.sendMessage(store.draftText)).toBe(true)
+
+    expect(store.draftText).toBe('')
+    expect(store.activeConversation?.messages[0]?.content).toBe(
+      '由 Store 托管的草稿',
+    )
+  })
+
+  it('推荐问题不附带草稿附件，并保留用户未发送的草稿', () => {
+    const store = useChatStore()
+    store.draftText = '稍后继续输入的内容'
+    store.addDraftAttachments([
+      makeFile('draft.txt', 'text/plain', 64),
+    ])
+
+    expect(
+      store.sendMessage('推荐问题', { consumeDraft: false }),
+    ).toBe(true)
+
+    const userMessage = store.activeConversation?.messages[0]
+    expect(userMessage?.content).toBe('推荐问题')
+    expect(userMessage?.attachments).toEqual([])
+    expect(store.draftText).toBe('稍后继续输入的内容')
+    expect(store.draftAttachments.map((attachment) => attachment.name)).toEqual([
+      'draft.txt',
+    ])
+
+    store.stopGeneration()
+  })
+
+  it('最近对话按 updatedAt 倒序排列，不依赖持久化数组顺序', () => {
+    seedChatState(
+      [
+        {
+          id: 'conv-older',
+          title: '较早会话',
+          createdAt: 1_000,
+          updatedAt: 1_000,
+          messages: [],
+        },
+        {
+          id: 'conv-newer',
+          title: '较新会话',
+          createdAt: 2_000,
+          updatedAt: 2_000,
+          messages: [],
+        },
+      ],
+      'conv-older',
+    )
+
+    const store = useChatStore()
+
+    expect(store.conversations.map((conversation) => conversation.id)).toEqual([
+      'conv-older',
+      'conv-newer',
+    ])
+    expect(
+      store.sortedConversations.map((conversation) => conversation.id),
+    ).toEqual(['conv-newer', 'conv-older'])
+  })
+
+  it('新建入口复用已有空会话，避免产生多个空白项', () => {
+    const store = useChatStore()
+
+    const firstId = store.openNewConversation()
+    const secondId = store.openNewConversation()
+
+    expect(secondId).toBe(firstId)
+    expect(store.conversations).toHaveLength(1)
   })
 
   it('请求历史包含当前 user、排除占位消息，并保持快照结构', async () => {
@@ -238,8 +321,10 @@ describe('Store 核心状态流转', () => {
     store.selectConversation(secondId)
 
     expect(store.activeConversationId).toBe(secondId)
-    expect(store.isStreaming).toBe(true)
-    expect(store.streaming?.conversationId).toBe(firstId)
+    expect(store.isStreaming).toBe(false)
+    expect(store.backgroundStreamCount).toBe(1)
+    expect(store.streaming).toBeNull()
+    expect(store.streamingByConversation[firstId]?.conversationId).toBe(firstId)
 
     const firstConversation = store.conversations.find(
       (conversation) => conversation.id === firstId,
@@ -256,6 +341,8 @@ describe('Store 核心状态流转', () => {
 
     store.selectConversation(firstId)
     expect(store.activeConversationId).toBe(firstId)
+    expect(store.isStreaming).toBe(true)
+    expect(store.backgroundStreamCount).toBe(0)
     expect(store.activeConversation!.messages[1]!.content).toBe(
       'A 的部分内容继续输出',
     )
@@ -283,12 +370,14 @@ describe('Store 核心状态流转', () => {
 
     expect(assistant.status).toBe('pending')
     store.selectConversation(secondId)
-    expect(store.isStreaming).toBe(true)
+    expect(store.isStreaming).toBe(false)
+    expect(store.backgroundStreamCount).toBe(1)
     expect(assistant.status).toBe('pending')
     expect(run.params.signal.aborted).toBe(false)
 
     store.selectConversation(firstId)
     expect(store.activeConversationId).toBe(firstId)
+    expect(store.isStreaming).toBe(true)
     expect(store.activeConversation!.messages[1]!.status).toBe('pending')
 
     run.params.onDelta('首字')
@@ -301,25 +390,115 @@ describe('Store 核心状态流转', () => {
     expect(store.isStreaming).toBe(false)
   })
 
-  it('生成中新建会话会接管旧任务', async () => {
+  it('生成中新建会话不中断旧任务，且新会话可立即独立发送', async () => {
     const store = useChatStore()
     const firstId = store.createConversation()
-    startSend(store, '旧会话')
-    const run = lastRun()
-    run.params.onDelta('旧内容')
+    const firstRun = startSend(store, '旧会话')
+    firstRun.params.onDelta('旧内容')
 
     const newId = store.createConversation()
 
     expect(store.activeConversationId).toBe(newId)
     expect(store.isStreaming).toBe(false)
+    expect(store.backgroundStreamCount).toBe(1)
+    expect(firstRun.params.signal.aborted).toBe(false)
     const firstConversation = store.conversations.find(
       (conversation) => conversation.id === firstId,
     )!
-    expect(firstConversation.messages[1]!.status).toBe('stopped')
-    expect(run.params.signal.aborted).toBe(true)
+    expect(firstConversation.messages[1]!.status).toBe('streaming')
 
-    run.reject(new DOMException('Aborted', 'AbortError'))
+    expect(store.sendMessage('新会话问题')).toBe(true)
+    const secondRun = lastRun()
+    secondRun.params.onDelta('新会话回答')
+
+    expect(store.isStreaming).toBe(true)
+    expect(store.backgroundStreamCount).toBe(1)
+    expect(store.streamingConversationIds).toHaveLength(2)
+    expect(store.streamingConversationIds).toEqual(
+      expect.arrayContaining([firstId, newId]),
+    )
+    expect(firstConversation.messages[1]!.content).toBe('旧内容')
+    expect(store.activeConversation!.messages[1]!.content).toBe('新会话回答')
+
+    firstRun.resolve()
     await flushAsync()
+    expect(firstConversation.messages[1]!.status).toBe('done')
+    expect(store.backgroundStreamCount).toBe(0)
+    expect(store.isStreaming).toBe(true)
+
+    secondRun.resolve()
+    await flushAsync()
+    expect(store.isStreaming).toBe(false)
+  })
+
+  it('停止当前会话只中止当前任务，其他后台流继续输出', async () => {
+    const store = useChatStore()
+    const firstId = store.createConversation()
+    const secondId = store.createConversation()
+    store.selectConversation(firstId)
+    const firstRun = startSend(store, '会话一')
+    firstRun.params.onDelta('一')
+
+    store.selectConversation(secondId)
+    const secondRun = startSend(store, '会话二')
+    secondRun.params.onDelta('二')
+
+    store.stopGeneration()
+
+    expect(store.isStreaming).toBe(false)
+    expect(store.backgroundStreamCount).toBe(1)
+    expect(secondRun.params.signal.aborted).toBe(true)
+    expect(firstRun.params.signal.aborted).toBe(false)
+    expect(store.streamingConversationIds).toEqual([firstId])
+    expect(store.activeConversation!.messages[1]!.status).toBe('stopped')
+
+    firstRun.params.onDelta('继续')
+    expect(
+      store.conversations.find((conversation) => conversation.id === firstId)!
+        .messages[1]!.content,
+    ).toBe('一继续')
+
+    firstRun.resolve()
+    await flushAsync()
+    expect(
+      store.conversations.find((conversation) => conversation.id === firstId)!
+        .messages[1]!.status,
+    ).toBe('done')
+    expect(store.streamingConversationIds).toEqual([])
+  })
+
+  it('后台生成期间仍可在已完成的另一会话重新生成', async () => {
+    const store = useChatStore()
+    const firstId = store.createConversation()
+    const firstRun = startSend(store, '需要完成的回答')
+    firstRun.params.onDelta('第一轮回答')
+    firstRun.resolve()
+    await flushAsync()
+
+    const secondId = store.createConversation()
+    const secondRun = startSend(store, '后台问题')
+    secondRun.params.onDelta('后台回答')
+
+    store.selectConversation(firstId)
+
+    expect(store.isStreaming).toBe(false)
+    expect(store.backgroundStreamCount).toBe(1)
+    expect(store.canRegenerate).toBe(true)
+    expect(store.regenerateLast()).toBe(true)
+
+    const regenerateRun = lastRun()
+    expect(regenerateRun.params.signal.aborted).toBe(false)
+    expect(store.isStreaming).toBe(true)
+    expect(store.backgroundStreamCount).toBe(1)
+    expect(store.streamingConversationIds).toEqual(
+      expect.arrayContaining([firstId, secondId]),
+    )
+
+    store.stopAllGenerations()
+    expect(regenerateRun.params.signal.aborted).toBe(true)
+    expect(secondRun.params.signal.aborted).toBe(true)
+    expect(store.streamingConversationIds).toEqual([])
+    expect(store.streamingByConversation).toEqual({})
   })
 
   it('删除当前会话会停止生成并切换到剩余会话', async () => {
@@ -385,23 +564,25 @@ describe('Store 核心状态流转', () => {
     expect(store.isStreaming).toBe(false)
   })
 
-  it('旧任务迟到回调不会写入其他会话', () => {
+  it('两个并发任务只写入各自会话，不会跨会话污染', () => {
     const store = useChatStore()
-    store.createConversation()
-    startSend(store, '会话一')
-    const oldRun = lastRun()
-    oldRun.params.onDelta('旧')
+    const firstId = store.createConversation()
+    const firstRun = startSend(store, '会话一')
+    firstRun.params.onDelta('旧')
 
     const secondId = store.createConversation()
-    startSend(store, '会话二')
-    const newRun = lastRun()
-    newRun.params.onDelta('新')
+    const secondRun = startSend(store, '会话二')
+    secondRun.params.onDelta('新')
 
-    oldRun.params.onDelta('迟到污染')
+    firstRun.params.onDelta('继续')
 
+    const firstConversation = store.conversations.find(
+      (conversation) => conversation.id === firstId,
+    )!
     const secondConversation = store.conversations.find(
       (conversation) => conversation.id === secondId,
     )!
+    expect(firstConversation.messages[1]!.content).toBe('旧继续')
     expect(secondConversation.messages[1]!.content).toBe('新')
   })
 
@@ -541,6 +722,7 @@ describe('Store 核心状态流转', () => {
 
     expect(store.isStreaming).toBe(true)
     expect(store.streaming).not.toBeNull()
+    expect(store.streamingConversationIds).toEqual([newConversationId])
     expect(newRun.params.signal.aborted).toBe(false)
 
     const newConversation = store.conversations.find(
@@ -1103,9 +1285,8 @@ describe('聊天记录持久化与恢复', () => {
     expect(store.persistenceStatus).toBe('saved')
   })
 
-  it('流式增量不会每次写入，结束后再最终保存', async () => {
-    let now = 100_000
-    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now)
+  it('流式增量只标记脏状态，单定时器合并保存且显式刷新幂等', async () => {
+    vi.useFakeTimers()
     const setItemSpy = vi.spyOn(Storage.prototype, 'setItem')
 
     const store = useChatStore()
@@ -1116,17 +1297,29 @@ describe('聊天记录持久化与恢复', () => {
     run.params.onDelta('b')
     run.params.onDelta('c')
     expect(setItemSpy).toHaveBeenCalledTimes(1)
+    expect(store.persistenceStatus).toBe('saving')
+    expect(vi.getTimerCount()).toBe(1)
 
-    now += 800
+    await vi.advanceTimersByTimeAsync(700)
+    expect(setItemSpy).toHaveBeenCalledTimes(2)
+    expect(store.persistenceStatus).toBe('saved')
+    expect(vi.getTimerCount()).toBe(0)
+
     run.params.onDelta('d')
     expect(setItemSpy).toHaveBeenCalledTimes(2)
+    expect(store.persistenceStatus).toBe('saving')
+    expect(vi.getTimerCount()).toBe(1)
 
-    run.resolve()
-    await flushAsync()
+    store.flushPersistence()
+    expect(setItemSpy).toHaveBeenCalledTimes(3)
+    expect(vi.getTimerCount()).toBe(0)
+    store.flushPersistence()
     expect(setItemSpy).toHaveBeenCalledTimes(3)
 
-    nowSpy.mockRestore()
-    setItemSpy.mockRestore()
+    run.params.onDelta('e')
+    run.resolve()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(setItemSpy).toHaveBeenCalledTimes(4)
   })
 
   it('写入失败时聊天仍可用并反馈持久化错误', () => {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import {
+  Loader2,
   MessagesSquare,
   Moon,
   PanelLeftClose,
@@ -16,6 +17,7 @@ import type { Conversation } from '../types/chat'
 const props = defineProps<{
   conversations: Conversation[]
   activeId: string | null
+  streamingIds: string[]
   theme: 'light' | 'dark'
 }>()
 
@@ -30,6 +32,7 @@ const emit = defineEmits<{
 
 const pendingDeleteId = ref<string | null>(null)
 const query = ref('')
+const streamingIdSet = computed(() => new Set(props.streamingIds))
 
 const normalizedQuery = computed(() => query.value.trim().toLowerCase())
 const filteredConversations = computed(() => {
@@ -193,6 +196,14 @@ function confirmDelete(id: string) {
             >
               <MessagesSquare class="size-4 shrink-0 opacity-60" aria-hidden="true" />
               <span class="truncate">{{ conversation.title }}</span>
+              <Loader2
+                v-if="streamingIdSet.has(conversation.id)"
+                class="ml-auto size-3.5 shrink-0 animate-spin text-accent"
+                aria-hidden="true"
+              />
+              <span v-if="streamingIdSet.has(conversation.id)" class="sr-only">
+                正在生成
+              </span>
             </button>
 
             <button

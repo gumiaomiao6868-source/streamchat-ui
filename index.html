@@ -7,6 +7,24 @@
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
     <meta name="theme-color" content="#ffffff" />
+    <script>
+      ;(() => {
+        try {
+          const stored = localStorage.getItem('streamchat-ui:theme')
+          const followsSystem =
+            typeof matchMedia === 'function' &&
+            matchMedia('(prefers-color-scheme: dark)').matches
+          const dark =
+            stored === 'dark' || (stored !== 'light' && followsSystem)
+          document.documentElement.classList.toggle('dark', dark)
+          document
+            .querySelector('meta[name="theme-color"]')
+            ?.setAttribute('content', dark ? '#212121' : '#ffffff')
+        } catch {
+          // 存储或媒体查询不可用时保持默认浅色主题。
+        }
+      })()
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta
       name="description"

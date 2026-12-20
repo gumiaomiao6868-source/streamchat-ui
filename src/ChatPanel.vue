@@ -1,46 +1,44 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Loader2, Menu, PanelLeftOpen } from 'lucide-vue-next'
 import ChatSidebar from './components/ChatSidebar.vue'
 import MessageList from './components/MessageList.vue'
 import ChatInput from './components/ChatInput.vue'
+import { useTheme } from './composables/useTheme'
 import { useChatStore } from './stores/chat'
 
-type Theme = 'light' | 'dark'
-
-const THEME_COLORS: Record<Theme, string> = {
-  light: '#ffffff',
-  dark: '#212121',
-}
-
 const store = useChatStore()
-const theme = ref<Theme>('light')
+const { theme, toggleTheme } = useTheme()
 const mobileSidebarOpen = ref(false)
 const desktopSidebarCollapsed = ref(false)
 
-watch(
-  theme,
-  (value) => {
-    document.documentElement.classList.toggle('dark', value === 'dark')
-    // 同步移动端浏览器地址栏/状态栏颜色，保持与当前主题一致。
-    document
-      .querySelector('meta[name="theme-color"]')
-      ?.setAttribute('content', THEME_COLORS[value])
-  },
-  { immediate: true },
-)
-
 const activeTitle = computed(() => store.activeConversation?.title ?? '新对话')
-const isActiveStreaming = computed(
-  () => store.streaming?.conversationId === store.activeConversationId,
-)
+const streamingBadge = computed(() => {
+  const active = store.isStreaming
+  const background = store.backgroundStreamCount
+
+  if (active && background > 0) return `生成中 · ${background} 个后台任务`
+  if (active) return '生成中'
+  if (background > 0) return `${background} 个后台任务`
+  return ''
+})
+const streamingTitle = computed(() => {
+  if (store.isStreaming) {
+    return store.backgroundStreamCount > 0
+      ? `当前会话正在生成，另有 ${store.backgroundStreamCount} 个会话在后台生成`
+      : '当前会话正在生成'
+  }
+  return store.backgroundStreamCount > 0
+    ? `${store.backgroundStreamCount} 个其他会话正在后台生成`
+    : ''
+})
 
 function closeMobileSidebar() {
   mobileSidebarOpen.value = false
 }
 
 function handleNewChat() {
-  store.createConversation()
+  store.openNewConversation()
   closeMobileSidebar()
 }
 
@@ -53,12 +51,8 @@ function handleDeleteConversation(id: string) {
   store.deleteConversation(id)
 }
 
-function handleToggleTheme() {
-  theme.value = theme.value === 'light' ? 'dark' : 'light'
-}
-
 function handleSuggest(text: string) {
-  store.sendMessage(text)
+  store.sendMessage(text, { consumeDraft: false })
 }
 
 function handleRegenerate() {
@@ -83,9 +77,9 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeydown)
   window.removeEventListener('pagehide', handlePageHide)
-  store.stopGeneration()
+  store.stopAllGenerations()
   store.flushPersistence()
-  store.clearDraftAttachments()
+  store.clearDraft()
 })
 </script>
 
@@ -108,14 +102,15 @@ onUnmounted(() => {
       ]"
     >
       <ChatSidebar
-        :conversations="store.conversations"
+        :conversations="store.sortedConversations"
         :active-id="store.activeConversationId"
+        :streaming-ids="store.streamingConversationIds"
         :theme="theme"
         @close="closeMobileSidebar"
         @new-chat="handleNewChat"
         @select="handleSelectConversation"
         @delete="handleDeleteConversation"
-        @toggle-theme="handleToggleTheme"
+        @toggle-theme="toggleTheme"
         @collapse="desktopSidebarCollapsed = true"
       />
     </div>
@@ -184,12 +179,12 @@ onUnmounted(() => {
         </button>
 
         <span
-          v-if="store.isStreaming"
+          v-if="store.isStreaming || store.backgroundStreamCount > 0"
           class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-[10.5px] text-muted"
-          :title="isActiveStreaming ? '当前会话正在生成' : '另一个会话正在生成，切回该会话可查看进度'"
+          :title="streamingTitle"
         >
           <Loader2 class="size-3 animate-spin" aria-hidden="true" />
-          {{ isActiveStreaming ? '生成中' : '后台生成中' }}
+          {{ streamingBadge }}
         </span>
       </header>
 

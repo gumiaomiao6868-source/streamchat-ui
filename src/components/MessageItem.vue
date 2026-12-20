@@ -10,6 +10,7 @@ import {
   Sparkles,
 } from 'lucide-vue-next'
 import { useMarkdown } from '../composables/useMarkdown'
+import { useStreamingBuffer } from '../composables/useStreamingBuffer'
 import { formatFileSize } from '../types/chat'
 import type { ChatAttachment, ChatMessage } from '../types/chat'
 
@@ -25,20 +26,26 @@ const emit = defineEmits<{
 const { renderMarkdown } = useMarkdown()
 
 const isUser = computed(() => props.message.role === 'user')
-const isThinking = computed(
-  () => !isUser.value && props.message.status === 'pending' && !props.message.content,
-)
-const isStreaming = computed(() => props.message.status === 'streaming')
 
-const shouldHighlightCode = computed(() => {
-  const { status } = props.message
-  return status === 'done' || status === 'stopped' || status === 'error'
-})
+const {
+  value: displayContent,
+  isStreaming,
+} = useStreamingBuffer(
+  () => props.message.content,
+  () => props.message.status === 'streaming',
+)
+
+const isThinking = computed(
+  () =>
+    !isUser.value &&
+    props.message.status === 'pending' &&
+    displayContent.value.length === 0,
+)
 
 const renderedMarkdown = computed(() => {
   if (isUser.value) return ''
-  return renderMarkdown(props.message.content, {
-    highlight: shouldHighlightCode.value,
+  return renderMarkdown(displayContent.value, {
+    highlight: !isStreaming.value,
   })
 })
 
@@ -151,14 +158,14 @@ function fileTypeLabel(attachment: ChatAttachment): string {
 
         <!-- 正文：用户输入保持纯文本；AI 回复来自受控 Markdown 渲染器 -->
         <div
-          v-if="message.content && isUser"
+          v-if="isUser && message.content"
           class="whitespace-pre-wrap break-words text-[15px] leading-7 text-ink"
         >
           {{ message.content }}
         </div>
         <!-- html:false、代码转义、链接协议白名单，避免不可信内容进入 v-html -->
         <div
-          v-else-if="message.content"
+          v-else-if="displayContent"
           class="markdown-body min-w-0 max-w-full"
           :class="{ 'is-streaming': isStreaming }"
           v-html="renderedMarkdown"

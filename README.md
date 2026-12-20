@@ -5,7 +5,7 @@
 ![Vue](https://img.shields.io/badge/Vue-3.5-42b883?logo=vue.js&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178c6?logo=typescript&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-8.4-646cff?logo=vite&logoColor=white)
-![Vitest](https://img.shields.io/badge/Vitest-91%20tests-6da13f?logo=vitest&logoColor=white)
+![Vitest](https://img.shields.io/badge/Vitest-104%20tests-6da13f?logo=vitest&logoColor=white)
 
 ![StreamChat UI 桌面欢迎页](screenshots/ui-after-01-welcome-1440.png)
 
@@ -28,14 +28,15 @@ StreamChat UI 是一个完整的 AI 聊天界面作品集项目。它使用本�
 
 - Mock 分片流式回复,支持用户中途停止。
 - 切换会话时生成继续在后台进行,不会把原会话截断。
-- 顶栏会区分「生成中」和「后台生成中」,在任意会话都可以停止后台生成。
-- 同一时间只运行一个生成任务;后台生成期间其他会话的输入会保持锁定,以避免多个流互相覆盖。
-- 会话切换、重新生成、删除会话均带有 runId / conversationId / messageId 隔离。
+- 多个会话可同时独立生成;当前会话的输入、发送和停止按钮不受其他后台任务影响。
+- 顶栏显示当前生成状态与后台任务数量,侧栏为正在生成的会话显示旋转标识。
+- 每个会话以 `conversationId → { runId, controller }` 隔离,停止或删除只影响目标会话。
 
 ### Markdown 与代码
 
 - markdown-it 渲染标题、列表、引用、表格等常用语法。
 - highlight.js 按需注册 10 种常用语言,流式期间关闭高亮、结束后完整高亮。
+- 流式文本首字立即展示,连续增量按 48ms 合并渲染,减少整段 Markdown 重解析。
 - 代码块提供语言标签、复制按钮和成功/失败反馈。
 - 表格与代码块在窄屏下使用容器内横向滚动,不撑破页面。
 - 安全配置:`html: false`、URL 协议白名单、外链 `noopener noreferrer`、未知语言安全降级。
@@ -50,7 +51,7 @@ StreamChat UI 是一个完整的 AI 聊天界面作品集项目。它使用本�
 
 ### 持久化与异常恢复
 
-- 自动保存到 `localStorage`,流式期间 700ms 节流,结束/停止/切换时立即保存。
+- 自动保存到 `localStorage`,使用脏标记与单定时器合并流式增量;结束/停止/切换时立即保存,无变化时跳过重复序列化。
 - 刷新后恢复会话与消息,`pending / streaming` 状态恢复为 `stopped`。
 - 未知数据版本、损坏 JSON、部分损坏数据均有保护策略:
   - 原始数据不会被空状态自动覆盖;
@@ -64,6 +65,7 @@ StreamChat UI 是一个完整的 AI 聊天界面作品集项目。它使用本�
 - 按会话标题搜索,大小写不敏感。
 - 显示搜索结果数量,支持一键清除。
 - 无结果时提供明确空状态。
+- 最近对话按最后消息更新时间排序,重复新建会复用已有空会话。
 - 新建对话会自动清除搜索词。
 - 桌面侧栏可折叠,移动端使用抽屉 + 遮罩,支持 Escape 关闭。
 
@@ -71,7 +73,7 @@ StreamChat UI 是一个完整的 AI 聊天界面作品集项目。它使用本�
 
 - Clean Minimal 视觉方向,复用 CSS Variables 与 Tailwind CSS。
 - 桌面 1440 / 1280 / 1024、移动 390 / 375 均已回归。
-- 浅色 / 深色主题,主题切换同步 `theme-color`。
+- 浅色 / 深色主题持久化,首次访问跟随系统偏好,首帧前应用并同步 `theme-color`。
 - 按钮保留语义与 `aria-label`,消息滚动区可通过 Tab 聚焦并用键盘滚动。
 - 尊重 `prefers-reduced-motion`。
 
@@ -87,7 +89,7 @@ StreamChat UI 是一个完整的 AI 聊天界面作品集项目。它使用本�
 | Markdown | markdown-it 15 |
 | 高亮 | highlight.js 11(按语言注册) |
 | 图标 | lucide-vue-next |
-| 测试 | Vitest 5 + jsdom |
+| 测试 | Vitest 5 + jsdom + Playwright |
 
 ## 快速开始
 
@@ -104,10 +106,13 @@ Windows 用户也可以直接双击 `start.bat`。脚本会检查 Node/npm,缺�
 
 ```bash
 npm run typecheck   # vue-tsc --noEmit
-npm run test        # Vitest,91 项测试
+npm run test        # Vitest,104 项单元/组合测试
+npm run test:e2e    # Playwright,3 项真实浏览器回归
 npm run build       # 类型检查 + 生产构建
 npm run preview     # 预览生产构建
 ```
+
+`test:e2e` 默认使用本机 Chrome。若使用 Playwright 自带 Chromium,可先执行 `npx playwright install chromium`,再通过 `PLAYWRIGHT_CHANNEL=chromium` 指定通道。
 
 ## 项目结构
 
@@ -115,6 +120,8 @@ npm run preview     # 预览生产构建
 .
 ├─ public/
 │  └─ favicon.svg
+├─ e2e/
+│  └─ app.spec.ts        # 并发流、草稿与主题浏览器回归
 ├─ screenshots/          # 各阶段与视觉回归截图
 ├─ src/
 │  ├─ components/
@@ -124,6 +131,8 @@ npm run preview     # 预览生产构建
 │  │  └─ MessageList.vue # 消息区、欢迎页、滚动与复制
 │  ├─ composables/
 │  │  ├─ useMarkdown.ts
+│  │  ├─ useStreamingBuffer.ts
+│  │  ├─ useTheme.ts
 │  │  └─ useAutoScroll.ts
 │  ├─ services/
 │  │  ├─ chatService.ts  # ChatService 接口与 Mock 实现
@@ -136,6 +145,7 @@ npm run preview     # 预览生产构建
 │  ├─ main.ts
 │  └─ style.css
 ├─ index.html
+├─ playwright.config.ts
 ├─ start.bat
 ├─ tsconfig.json
 └─ vite.config.ts
@@ -150,7 +160,7 @@ Pinia Store (sendMessage / startStream)
    ↓
 ChatService.streamChat({ messages, signal, onDelta })
    ↓
-流式分片 → onDelta → 目标会话消息 → persistThrottled
+流式分片 → onDelta → 目标会话消息 → 脏标记 → 单定时器合并保存
 ```
 
 ### ChatService
@@ -171,10 +181,10 @@ interface ChatService {
 
 ### 状态与并发保护
 
-- `activeRunId` 使旧任务的所有回调失效。
-- `onDelta`、`then`、`catch`、`finally` 都会检查 runId。
-- 切换会话只改变当前视图,不中断后台流。
-- 删除正在生成的会话会接管并停止任务。
+- `streamRuntimes` 按 `conversationId` 保存独立的 `runId` 与 `AbortController`。
+- `onDelta`、`then`、`catch`、`finally` 都会检查对应会话的 runId。
+- 活跃输入、停止按钮、重新生成规则和滚动状态只绑定当前会话。
+- 停止或删除会话只中止该会话任务,其他后台流继续输出。
 - 附件 Object URL 有明确所有权,重复释放受保护。
 
 ### 持久化
@@ -207,42 +217,45 @@ interface ChatService {
 ## 测试与质量
 
 ```text
-Test Files  5 passed (5)
-Tests       91 passed (91)
+Test Files  7 passed (7)
+Tests       104 passed (104)
+
+Playwright: 3 passed (3)
 ```
 
 覆盖范围包括:
 
 - Mock 流式分片、取消、错误与回调异常
 - 会话切换 / 新建 / 删除 / 重新生成
-- 后台生成与跨会话隔离
+- 草稿归属、推荐问题与最近会话排序
+- 多会话并发生成、按会话停止与跨会话隔离
 - 附件校验、Object URL 释放与跨会话隔离
 - localStorage 正常恢复、损坏数据保护、部分恢复、备份与重置
+- 流式渲染缓冲、首字直出与结束收尾
 - Markdown 渲染、XSS 防护、代码高亮
 - 智能滚动与程序滚动识别
+- 主题偏好读取、持久化与首帧应用
 - 会话搜索、响应式布局与键盘滚动(浏览器实测)
 
 已通过:
 
 - `npm run typecheck`
 - `npm test`
+- `npm run test:e2e`
 - `npm run build`
-- 浏览器回归(Chrome 桌面与移动端模拟)
+- Playwright + Chrome 浏览器回归
 
 ## 已知限制
 
 - 当前使用本地 Mock 回复,不调用真实模型,也不产生 API 费用。
 - 搜索范围为会话标题,不搜索消息正文。
-- 主题选择不跨刷新持久化。
 - 附件不会被上传或解析,刷新后图片只能显示占位。
-- 单流模型:后台生成期间其他会话不能并行发送,需要停止或等待当前流结束。
 - localStorage 为单浏览器存储,不做多标签同步或云同步。
 - 长会话使用普通列表渲染,暂未引入虚拟列表。
 
 ## Roadmap
 
 - 通过服务端代理接入真实模型流式 API
-- 主题偏好持久化
 - 消息正文搜索与匹配片段
 - 附件上传与视觉模型支持
 - 更长会话的渲染优化

@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, onScopeDispose, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { chatService } from '../services/chatService'
 import {
@@ -22,6 +22,16 @@ interface StreamingState {
   conversationId: string
   messageId: string
   runId: number
+}
+
+interface StreamRuntime {
+  runId: number
+  controller: AbortController
+}
+
+export interface SendMessageOptions {
+  /** 默认消费当前输入草稿；推荐问题等显式消息可设为 false，避免附带未发送内容。 */
+  consumeDraft?: boolean
 }
 
 type AttachmentValidation =
@@ -227,7 +237,8 @@ function buildHistory(
 export const useChatStore = defineStore('chat', () => {
   const conversations = ref<Conversation[]>([])
   const activeConversationId = ref<string | null>(null)
-  const streaming = ref<StreamingState | null>(null)
+  const streamingByConversation = ref<Record<string, StreamingState>>({})
+  const draftText = ref('')
   const draftAttachments = ref<ChatAttachment[]>([])
   const attachmentRejections = ref<AttachmentRejection[]>([])
   const persistenceStatus = ref<PersistenceStatus>('idle')
@@ -237,12 +248,11 @@ export const useChatStore = defineStore('chat', () => {
   const persistenceProtected = ref(false)
 
   let runCounter = 0
-  let activeRunId: number | null = null
-  let activeController: AbortController | null = null
+  const streamRuntimes = new Map<string, StreamRuntime>()
   const revokedUrls = new Set<string>()
   let lastPersistAt = 0
-
-  const isStreaming = computed(() => streaming.value !== null)
+  let persistenceDirty = false
+  let persistTimer: number | null = null
 
   const activeConversation = computed(
     () =>
@@ -253,21 +263,61 @@ export const useChatStore = defineStore('chat', () => {
 
   const activeMessages = computed(() => activeConversation.value?.messages ?? [])
 
+  const activeStreaming = computed(() => {
+    const conversationId = activeConversationId.value
+    return conversationId
+      ? streamingByConversation.value[conversationId] ?? null
+      : null
+  })
+
+  const isStreaming = computed(() => activeStreaming.value !== null)
+
+  const streamingConversationIds = computed(() =>
+    Object.keys(streamingByConversation.value),
+  )
+
+  const backgroundStreamCount = computed(
+    () =>
+      streamingConversationIds.value.filter(
+        (conversationId) => conversationId !== activeConversationId.value,
+      ).length,
+  )
+
+  const sortedConversations = computed(() =>
+    conversations.value
+      .map((conversation, index) => ({ conversation, index }))
+      .sort(
+        (left, right) =>
+          right.conversation.updatedAt - left.conversation.updatedAt ||
+          left.index - right.index,
+      )
+      .map(({ conversation }) => conversation),
+  )
+
   const canRegenerate = computed(() => {
-    if (streaming.value) return false
+    if (activeStreaming.value) return false
     const conversation = activeConversation.value
     return conversation
       ? findRegeneratableIndex(conversation) !== -1
       : false
   })
 
-  function persistNow() {
-    if (persistenceProtected.value) return
+  function clearScheduledPersistence() {
+    if (persistTimer === null) return
+    window.clearTimeout(persistTimer)
+    persistTimer = null
+  }
 
-    // 保存失败后保留 error 状态，避免每次节流重试时 saving/error 反复闪烁。
+  function markPersistenceDirty() {
+    persistenceDirty = true
     if (persistenceStatus.value !== 'error') {
       persistenceStatus.value = 'saving'
     }
+  }
+
+  function persistNow() {
+    if (persistenceProtected.value || !persistenceDirty) return
+    clearScheduledPersistence()
 
     try {
       const state = serializeChatState(
@@ -278,6 +328,7 @@ export const useChatStore = defineStore('chat', () => {
       lastPersistAt = Date.now()
 
       if (result.ok) {
+        persistenceDirty = false
         persistenceStatus.value = 'saved'
         persistenceError.value = null
         return
@@ -293,11 +344,23 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  function persistThrottled() {
-    if (persistenceProtected.value) return
-    if (persistenceStatus.value === 'error') return
-    if (Date.now() - lastPersistAt < PERSIST_THROTTLE_MS) return
-    persistNow()
+  function schedulePersistenceFlush() {
+    if (
+      persistenceProtected.value ||
+      persistenceStatus.value === 'error' ||
+      persistTimer !== null
+    ) {
+      return
+    }
+
+    const delay = Math.max(
+      0,
+      PERSIST_THROTTLE_MS - (Date.now() - lastPersistAt),
+    )
+    persistTimer = window.setTimeout(() => {
+      persistTimer = null
+      if (persistenceDirty) persistNow()
+    }, delay)
   }
 
   function flushPersistence() {
@@ -312,6 +375,7 @@ export const useChatStore = defineStore('chat', () => {
     persistenceWarning.value = null
     persistenceStatus.value = 'idle'
     persistenceError.value = null
+    markPersistenceDirty()
     persistNow()
   }
 
@@ -473,32 +537,69 @@ export const useChatStore = defineStore('chat', () => {
     attachmentRejections.value = []
   }
 
-  function takeOverActiveRun() {
-    const snapshot = streaming.value
-    if (!snapshot) return
-
-    const controller = activeController
-
-    // 1. 先使旧 runId 失效（此后旧任务的所有回调都会被守卫丢弃）
-    activeRunId = null
-    // 2. 清理共享 streaming 状态
-    streaming.value = null
-    // 3. 同步标记目标消息为 stopped，保留已输出内容
-    const message = findMessage(snapshot.conversationId, snapshot.messageId)
-    if (message && (message.status === 'pending' || message.status === 'streaming')) {
-      message.status = 'stopped'
-    }
-    // 4. 再 abort 旧任务
-    controller?.abort()
-    // 5. 释放旧 controller 引用
-    activeController = null
+  function clearDraft() {
+    draftText.value = ''
+    clearDraftAttachments()
   }
 
-  function stopGeneration() {
-    const wasStreaming = streaming.value !== null
-    takeOverActiveRun()
+  function isCurrentRun(conversationId: string, runId: number): boolean {
+    return streamRuntimes.get(conversationId)?.runId === runId
+  }
 
-    if (wasStreaming) persistNow()
+  function setStreamingState(state: StreamingState) {
+    streamingByConversation.value = {
+      ...streamingByConversation.value,
+      [state.conversationId]: state,
+    }
+  }
+
+  function removeStreamingState(conversationId: string, runId?: number) {
+    const current = streamingByConversation.value[conversationId]
+    if (!current || (runId !== undefined && current.runId !== runId)) return
+
+    const next = { ...streamingByConversation.value }
+    delete next[conversationId]
+    streamingByConversation.value = next
+  }
+
+  function stopConversationRun(conversationId: string): boolean {
+    const snapshot = streamingByConversation.value[conversationId]
+    const runtime = streamRuntimes.get(conversationId)
+    if (!snapshot || !runtime) return false
+
+    streamRuntimes.delete(conversationId)
+    removeStreamingState(conversationId, snapshot.runId)
+
+    const message = findMessage(conversationId, snapshot.messageId)
+    if (
+      message &&
+      (message.status === 'pending' || message.status === 'streaming')
+    ) {
+      message.status = 'stopped'
+    }
+
+    runtime.controller.abort()
+    return true
+  }
+
+  function stopGeneration(conversationId = activeConversationId.value) {
+    if (!conversationId) return
+    if (!stopConversationRun(conversationId)) return
+
+    markPersistenceDirty()
+    persistNow()
+  }
+
+  function stopAllGenerations() {
+    let stoppedAny = false
+    for (const conversationId of Object.keys(streamingByConversation.value)) {
+      if (stopConversationRun(conversationId)) stoppedAny = true
+    }
+
+    if (stoppedAny) {
+      markPersistenceDirty()
+      persistNow()
+    }
   }
 
   function startStream(
@@ -509,12 +610,11 @@ export const useChatStore = defineStore('chat', () => {
     const runId = ++runCounter
     const controller = new AbortController()
 
-    activeRunId = runId
-    activeController = controller
-    streaming.value = { conversationId, messageId, runId }
+    streamRuntimes.set(conversationId, { runId, controller })
+    setStreamingState({ conversationId, messageId, runId })
 
     const handleDelta = (delta: string) => {
-      if (activeRunId !== runId) return
+      if (!isCurrentRun(conversationId, runId)) return
 
       const conversation = findConversation(conversationId)
       if (!conversation) return
@@ -525,7 +625,8 @@ export const useChatStore = defineStore('chat', () => {
       if (message.status === 'pending') message.status = 'streaming'
       message.content += delta
       conversation.updatedAt = Date.now()
-      persistThrottled()
+      markPersistenceDirty()
+      schedulePersistenceFlush()
     }
 
     let task: Promise<void>
@@ -541,7 +642,7 @@ export const useChatStore = defineStore('chat', () => {
 
     void task
       .then(() => {
-        if (activeRunId !== runId) return
+        if (!isCurrentRun(conversationId, runId)) return
 
         const message = findMessage(conversationId, messageId)
         if (!message) return
@@ -549,16 +650,18 @@ export const useChatStore = defineStore('chat', () => {
 
         const conversation = findConversation(conversationId)
         if (conversation) conversation.updatedAt = Date.now()
+        markPersistenceDirty()
         persistNow()
       })
       .catch((error: unknown) => {
-        if (activeRunId !== runId) return
+        if (!isCurrentRun(conversationId, runId)) return
 
         const message = findMessage(conversationId, messageId)
         if (!message) return
 
         if (controller.signal.aborted || isAbortError(error)) {
           message.status = 'stopped'
+          markPersistenceDirty()
           persistNow()
           return
         }
@@ -566,14 +669,14 @@ export const useChatStore = defineStore('chat', () => {
         message.status = 'error'
         message.errorMessage =
           error instanceof Error ? error.message : '生成失败，请稍后重试。'
+        markPersistenceDirty()
         persistNow()
       })
       .finally(() => {
-        if (activeRunId !== runId) return
+        if (!isCurrentRun(conversationId, runId)) return
 
-        activeRunId = null
-        streaming.value = null
-        activeController = null
+        streamRuntimes.delete(conversationId)
+        removeStreamingState(conversationId, runId)
       })
   }
 
@@ -595,8 +698,7 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   function createConversation(): string {
-    takeOverActiveRun()
-    clearDraftAttachments()
+    clearDraft()
 
     const now = Date.now()
     const conversation: Conversation = {
@@ -609,8 +711,21 @@ export const useChatStore = defineStore('chat', () => {
 
     conversations.value.unshift(conversation)
     activeConversationId.value = conversation.id
+    markPersistenceDirty()
     persistNow()
     return conversation.id
+  }
+
+  function openNewConversation(): string {
+    const emptyConversation = sortedConversations.value.find(
+      (conversation) => conversation.messages.length === 0,
+    )
+    if (emptyConversation) {
+      selectConversation(emptyConversation.id)
+      return emptyConversation.id
+    }
+
+    return createConversation()
   }
 
   function selectConversation(id: string) {
@@ -619,8 +734,9 @@ export const useChatStore = defineStore('chat', () => {
 
     // 普通切换只改变当前会话，不中断后台生成。
     // 流式回调始终按 conversationId / messageId 写入原会话，不会污染当前会话。
-    clearDraftAttachments()
+    clearDraft()
     activeConversationId.value = id
+    markPersistenceDirty()
     persistNow()
   }
 
@@ -634,13 +750,8 @@ export const useChatStore = defineStore('chat', () => {
     if (!conversation) return
 
     const deletingActive = activeConversationId.value === id
-    const deletingStreaming = streaming.value?.conversationId === id
-
-    // 只有删除“正在生成的会话”才需要接管任务。
-    // 删除当前会话但生成发生在其他会话时，不应误停后台生成。
-    if (deletingStreaming) {
-      takeOverActiveRun()
-    }
+    // 只停止被删除会话自己的任务，其他后台生成继续运行。
+    stopConversationRun(id)
 
     revokeAttachments(
       conversation.messages.flatMap((message) => message.attachments),
@@ -648,21 +759,26 @@ export const useChatStore = defineStore('chat', () => {
     conversations.value.splice(index, 1)
 
     if (deletingActive) {
-      clearDraftAttachments()
+      clearDraft()
       const next =
         conversations.value[Math.min(index, conversations.value.length - 1)] ??
         null
       activeConversationId.value = next?.id ?? null
     }
 
+    markPersistenceDirty()
     persistNow()
   }
 
-  function sendMessage(rawText: string): boolean {
-    if (isStreaming.value) return false
+  function sendMessage(
+    rawText: string,
+    options: SendMessageOptions = {},
+  ): boolean {
+    if (activeStreaming.value) return false
 
     const content = rawText.trim()
-    const attachments = draftAttachments.value.slice()
+    const consumeDraft = options.consumeDraft !== false
+    const attachments = consumeDraft ? draftAttachments.value.slice() : []
     if (!content && attachments.length === 0) return false
 
     const conversation = ensureActiveConversation()
@@ -683,9 +799,12 @@ export const useChatStore = defineStore('chat', () => {
     }
     conversation.updatedAt = now
 
-    // 所有权转移：草稿清空但不 revoke，消息继续持有图片 URL
-    draftAttachments.value = []
-    attachmentRejections.value = []
+    if (consumeDraft) {
+      // 所有权转移：草稿清空但不 revoke，消息继续持有图片 URL
+      draftAttachments.value = []
+      attachmentRejections.value = []
+      draftText.value = ''
+    }
 
     const assistantMessage: ChatMessage = {
       id: createId('msg'),
@@ -700,12 +819,13 @@ export const useChatStore = defineStore('chat', () => {
 
     const history = buildHistory(conversation, assistantMessage.id)
     startStream(conversation.id, assistantMessage.id, history)
+    markPersistenceDirty()
     persistNow()
     return true
   }
 
   function regenerateLast(): boolean {
-    if (isStreaming.value) return false
+    if (activeStreaming.value) return false
 
     const conversation = activeConversation.value
     if (!conversation) return false
@@ -733,20 +853,36 @@ export const useChatStore = defineStore('chat', () => {
 
     const history = buildHistory(conversation, assistantMessage.id)
     startStream(conversation.id, assistantMessage.id, history)
+    markPersistenceDirty()
     persistNow()
     return true
   }
 
+  function disposeStoreResources() {
+    for (const runtime of streamRuntimes.values()) {
+      runtime.controller.abort()
+    }
+    streamRuntimes.clear()
+    streamingByConversation.value = {}
+    clearScheduledPersistence()
+  }
+
   hydrateFromPersistence()
+  onScopeDispose(disposeStoreResources)
 
   return {
     conversations,
     activeConversationId,
-    streaming,
+    streaming: activeStreaming,
+    streamingByConversation,
+    streamingConversationIds,
+    backgroundStreamCount,
     isStreaming,
     activeConversation,
     activeMessages,
+    sortedConversations,
     canRegenerate,
+    draftText,
     draftAttachments,
     attachmentRejections,
     persistenceStatus,
@@ -757,13 +893,16 @@ export const useChatStore = defineStore('chat', () => {
     flushPersistence,
     resetPersistenceProtection,
     createConversation,
+    openNewConversation,
     selectConversation,
     deleteConversation,
     sendMessage,
     stopGeneration,
+    stopAllGenerations,
     regenerateLast,
     addDraftAttachments,
     removeDraftAttachment,
+    clearDraft,
     clearDraftAttachments,
     clearAttachmentRejections,
   }

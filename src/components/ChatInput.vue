@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   AlertCircle,
   ArrowUp,
@@ -17,7 +17,12 @@ const FILE_ACCEPT =
   'image/png,image/jpeg,image/webp,image/gif,.pdf,.txt,.md,.json,.csv,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip'
 
 const store = useChatStore()
-const text = ref('')
+const text = computed({
+  get: () => store.draftText,
+  set: (value: string) => {
+    store.draftText = value
+  },
+})
 const textarea = ref<HTMLTextAreaElement | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
 const isComposing = ref(false)
@@ -33,12 +38,11 @@ function resize() {
   element.style.height = `${Math.min(element.scrollHeight, MAX_TEXTAREA_HEIGHT)}px`
 }
 
+watch(text, resize, { flush: 'post' })
+
 function submit() {
   if (store.isStreaming || !canSend.value) return
-  if (!store.sendMessage(text.value)) return
-
-  text.value = ''
-  void nextTick(resize)
+  store.sendMessage(text.value)
 }
 
 function handlePrimaryAction() {
@@ -156,7 +160,6 @@ function handleFileChange(event: Event) {
           placeholder="给 StreamChat 发送消息…"
           class="block max-h-[200px] w-full resize-none overflow-y-auto bg-transparent px-4 pb-0.5 pt-3.5 text-base leading-6 text-ink placeholder:text-muted/80 focus:outline-none"
           aria-label="消息输入框"
-          @input="resize"
           @keydown="handleKeydown"
           @compositionstart="handleCompositionStart"
           @compositionend="handleCompositionEnd"
